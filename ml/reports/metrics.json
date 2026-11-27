@@ -1,0 +1,239 @@
+{
+  "accuracy_test": {
+    "bureau_score_only": {
+      "all": 0.5351,
+      "ks": 0.0935,
+      "no_bureau_score": 0.5,
+      "with_bureau_score": 0.595
+    },
+    "creditsaathi": {
+      "all": 0.634,
+      "ks": 0.1981,
+      "no_bureau_score": 0.6058,
+      "with_bureau_score": 0.6635
+    },
+    "creditsaathi_without_monotone_rules": {
+      "all": 0.6354,
+      "ks": 0.1996,
+      "no_bureau_score": 0.6071,
+      "with_bureau_score": 0.6651
+    }
+  },
+  "robustness_5_splits": {
+    "test_auc": [
+      0.6322,
+      0.6393,
+      0.6332,
+      0.6428,
+      0.6359
+    ],
+    "mean": 0.6367,
+    "sd": 0.0044
+  },
+  "equal_risk_test": {
+    "traditional": {
+      "all": {
+        "n": 34974,
+        "approved": 8354,
+        "approval_rate": 0.2389,
+        "default_rate_among_approved": 0.1622,
+        "repayers_approved": 0.2556
+      },
+      "no_bureau_score": {
+        "n": 19570,
+        "approved": 607,
+        "approval_rate": 0.031,
+        "default_rate_among_approved": 0.2059,
+        "repayers_approved": 0.0319
+      },
+      "with_bureau_score": {
+        "n": 15404,
+        "approved": 7747,
+        "approval_rate": 0.5029,
+        "default_rate_among_approved": 0.1588,
+        "repayers_approved": 0.5312
+      },
+      "salaried": {
+        "n": 14680,
+        "approved": 4358,
+        "approval_rate": 0.2969,
+        "default_rate_among_approved": 0.1572,
+        "repayers_approved": 0.3141
+      },
+      "self_employed": {
+        "n": 19146,
+        "approved": 3837,
+        "approval_rate": 0.2004,
+        "default_rate_among_approved": 0.1673,
+        "repayers_approved": 0.2161
+      },
+      "under_30": {
+        "n": 14273,
+        "approved": 2863,
+        "approval_rate": 0.2006,
+        "default_rate_among_approved": 0.1893,
+        "repayers_approved": 0.212
+      },
+      "age_30_plus": {
+        "n": 20701,
+        "approved": 5491,
+        "approval_rate": 0.2653,
+        "default_rate_among_approved": 0.1481,
+        "repayers_approved": 0.2847
+      }
+    },
+    "creditsaathi": {
+      "all": {
+        "n": 34974,
+        "approved": 20370,
+        "approval_rate": 0.5824,
+        "default_rate_among_approved": 0.1612,
+        "repayers_approved": 0.624
+      },
+      "no_bureau_score": {
+        "n": 19570,
+        "approved": 9778,
+        "approval_rate": 0.4996,
+        "default_rate_among_approved": 0.172,
+        "repayers_approved": 0.5357
+      },
+      "with_bureau_score": {
+        "n": 15404,
+        "approved": 10592,
+        "approval_rate": 0.6876,
+        "default_rate_among_approved": 0.1512,
+        "repayers_approved": 0.7327
+      },
+      "salaried": {
+        "n": 14680,
+        "approved": 9172,
+        "approval_rate": 0.6248,
+        "default_rate_among_approved": 0.1526,
+        "repayers_approved": 0.6647
+      },
+      "self_employed": {
+        "n": 19146,
+        "approved": 10537,
+        "approval_rate": 0.5503,
+        "default_rate_among_approved": 0.168,
+        "repayers_approved": 0.5929
+      },
+      "under_30": {
+        "n": 14273,
+        "approved": 8029,
+        "approval_rate": 0.5625,
+        "default_rate_among_approved": 0.181,
+        "repayers_approved": 0.6005
+      },
+      "age_30_plus": {
+        "n": 20701,
+        "approved": 12341,
+        "approval_rate": 0.5962,
+        "default_rate_among_approved": 0.1484,
+        "repayers_approved": 0.6396
+      }
+    },
+    "fairness_gaps_repayers_approved": {
+      "traditional": {
+        "under_30_minus_30_plus": -0.0727,
+        "self_employed_minus_salaried": -0.098
+      },
+      "creditsaathi": {
+        "under_30_minus_30_plus": -0.0391,
+        "self_employed_minus_salaried": -0.0718
+      }
+    },
+    "both_decisions": {
+      "cs_approves_trad_declines": 13881,
+      "trad_approves_cs_declines": 1865
+    }
+  },
+  "transfer_test_self_employed": {
+    "n": 19146,
+    "auc": {
+      "se_only_500": 0.5896,
+      "transfer": 0.6195,
+      "main_model_all_data": 0.6287
+    },
+    "traditional": {
+      "n": 19146,
+      "approved": 3837,
+      "approval_rate": 0.2004,
+      "default_rate_among_approved": 0.1673,
+      "repayers_approved": 0.2161
+    },
+    "se_only_500": {
+      "n": 19146,
+      "approved": 7559,
+      "approval_rate": 0.3948,
+      "default_rate_among_approved": 0.1738,
+      "repayers_approved": 0.4223
+    },
+    "transfer": {
+      "n": 19146,
+      "approved": 10009,
+      "approval_rate": 0.5228,
+      "default_rate_among_approved": 0.1698,
+      "repayers_approved": 0.5619
+    }
+  },
+  "transfer_robustness_5_samples": {
+    "se_only_auc": [
+      0.561,
+      0.5795,
+      0.5667,
+      0.5876,
+      0.571
+    ],
+    "transfer_auc": [
+      0.6196,
+      0.6196,
+      0.6186,
+      0.6194,
+      0.6193
+    ],
+    "mean_gain": 0.0461,
+    "samples_where_transfer_wins": 5
+  },
+  "influence_share": {
+    "ltv": 0.1693,
+    "pri_sanctioned": 0.0987,
+    "pri_overdue_loans": 0.0736,
+    "loan_amount": 0.0692,
+    "pri_total_loans": 0.0668,
+    "self_employed": 0.0607,
+    "aadhaar": 0.059,
+    "pri_disbursed": 0.0472,
+    "avg_loan_age_months": 0.0436,
+    "credit_history_months": 0.0424,
+    "enquiries": 0.0417,
+    "pri_outstanding": 0.0417,
+    "asset_cost": 0.0407,
+    "pri_emi": 0.0401,
+    "missed_payment_loans_6m": 0.0379,
+    "new_loans_6m": 0.0314,
+    "pri_active_loans": 0.0101,
+    "pan": 0.0085,
+    "driving_licence": 0.0058,
+    "employment_not_stated": 0.0027,
+    "sec_disbursed": 0.0024,
+    "voter_id": 0.0016,
+    "sec_total_loans": 0.0014,
+    "sec_sanctioned": 0.0013,
+    "sec_emi": 0.0011,
+    "sec_outstanding": 0.001,
+    "sec_active_loans": 0.0001,
+    "sec_overdue_loans": 0.0,
+    "passport": 0.0
+  },
+  "data": {
+    "rows": 233154,
+    "default_rate": 0.2171,
+    "no_usable_bureau_score": 0.5566,
+    "employment": {
+      "Not stated": 7661,
+      "Salaried": 97858,
+      "Self-employed": 127635
+    }
+  }
+}

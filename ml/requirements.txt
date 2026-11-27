@@ -1,0 +1,9 @@
+# Needed by the backend to score applicants (ml/artifacts/)
+xgboost-cpu==3.4.1
+numpy==2.5.3
+pandas==3.0.5
+
+# Needed only to retrain and evaluate
+scikit-learn==1.9.1
+optuna==5.1.0
+pytest==9.1.1

@@ -1,0 +1,224 @@
+{
+  "note": "Sentences for the 'why' notes. 'raises' = this input raised the CreditSaathi score; 'lowers' = it lowered the score. {value} is filled in using 'format'. Optional 'raises_zero' / 'lowers_zero' are used instead when the value is 0. Several columns can share one reason (their contributions are added).",
+  "column_to_reason": {
+    "loan_amount": "loan_amount",
+    "asset_cost": "asset_cost",
+    "ltv": "ltv",
+    "aadhaar": "aadhaar",
+    "pan": "pan",
+    "voter_id": "voter_id",
+    "driving_licence": "driving_licence",
+    "passport": "passport",
+    "pri_total_loans": "pri_total_loans",
+    "pri_active_loans": "pri_active_loans",
+    "pri_overdue_loans": "pri_overdue_loans",
+    "pri_outstanding": "pri_outstanding",
+    "pri_sanctioned": "pri_past_loan_amounts",
+    "pri_disbursed": "pri_past_loan_amounts",
+    "pri_emi": "pri_emi",
+    "sec_total_loans": "sec_total_loans",
+    "sec_active_loans": "sec_active_loans",
+    "sec_overdue_loans": "sec_overdue_loans",
+    "sec_outstanding": "sec_outstanding",
+    "sec_sanctioned": "sec_past_loan_amounts",
+    "sec_disbursed": "sec_past_loan_amounts",
+    "sec_emi": "sec_emi",
+    "new_loans_6m": "new_loans_6m",
+    "missed_payment_loans_6m": "missed_payment_loans_6m",
+    "avg_loan_age_months": "avg_loan_age_months",
+    "credit_history_months": "credit_history_months",
+    "enquiries": "enquiries",
+    "self_employed": "employment",
+    "employment_not_stated": "employment"
+  },
+  "reasons": {
+    "loan_amount": {
+      "format": "inr",
+      "value_from": "loan_amount",
+      "raises": "loan amount of {value} is in a lower-risk range",
+      "lowers": "loan amount of {value} is in a higher-risk range"
+    },
+    "asset_cost": {
+      "format": "inr",
+      "value_from": "asset_cost",
+      "raises": "vehicle cost of {value} is in a lower-risk range",
+      "lowers": "vehicle cost of {value} is in a higher-risk range"
+    },
+    "ltv": {
+      "format": "pct",
+      "value_from": "ltv",
+      "raises": "loan-to-value of {value} is below the usual level",
+      "lowers": "loan-to-value of {value} is above the usual level"
+    },
+    "employment": {
+      "format": "text",
+      "value_from": "employment_type",
+      "raises": "employment type ({value}) carries lower risk in past borrowers",
+      "lowers": "employment type ({value}) carries higher risk in past borrowers"
+    },
+    "aadhaar": {
+      "format": "text",
+      "value_from": "aadhaar",
+      "raises": "Aadhaar provided",
+      "lowers": "Aadhaar not provided"
+    },
+    "pan": {
+      "format": "text",
+      "value_from": "pan",
+      "raises": "PAN provided",
+      "lowers": "PAN not provided"
+    },
+    "voter_id": {
+      "format": "text",
+      "value_from": "voter_id",
+      "raises": "Voter ID provided",
+      "lowers": "Voter ID not provided"
+    },
+    "driving_licence": {
+      "format": "text",
+      "value_from": "driving_licence",
+      "raises": "driving licence provided",
+      "lowers": "driving licence not provided"
+    },
+    "passport": {
+      "format": "text",
+      "value_from": "passport",
+      "raises": "passport provided",
+      "lowers": "passport not provided"
+    },
+    "pri_total_loans": {
+      "format": "count",
+      "value_from": "pri_total_loans",
+      "raises": "{value} past loans as main borrower show experience with credit",
+      "lowers": "{value} past loans as main borrower give a short or thin record",
+      "raises_zero": "no past loans as main borrower to weigh against",
+      "lowers_zero": "no past loans as main borrower, so a thin record"
+    },
+    "pri_active_loans": {
+      "format": "count",
+      "value_from": "pri_active_loans",
+      "raises": "{value} active loans as main borrower is a safe level",
+      "lowers": "{value} active loans as main borrower adds risk",
+      "raises_zero": "no active loans as main borrower",
+      "lowers_zero": "no active loans as main borrower"
+    },
+    "pri_overdue_loans": {
+      "format": "count",
+      "value_from": "pri_overdue_loans",
+      "raises": "no overdue loans as main borrower",
+      "lowers": "{value} overdue loans as main borrower",
+      "lowers_zero": "no overdue loans as main borrower",
+      "raises_zero": "no overdue loans as main borrower"
+    },
+    "pri_outstanding": {
+      "format": "inr",
+      "value_from": "pri_outstanding",
+      "raises": "outstanding balance as main borrower of {value} is manageable",
+      "lowers": "outstanding balance as main borrower of {value} adds risk",
+      "raises_zero": "nothing outstanding as main borrower",
+      "lowers_zero": "no outstanding balance as main borrower to show current repayment"
+    },
+    "pri_emi": {
+      "format": "inr",
+      "value_from": "pri_emi",
+      "raises": "monthly EMI as main borrower of {value} is manageable",
+      "lowers": "monthly EMI as main borrower of {value} adds repayment burden",
+      "raises_zero": "no existing EMIs as main borrower",
+      "lowers_zero": "no current EMIs as main borrower to show regular repayment"
+    },
+    "sec_total_loans": {
+      "format": "count",
+      "value_from": "sec_total_loans",
+      "raises": "{value} past loans as co-applicant or guarantor show experience with credit",
+      "lowers": "{value} past loans as co-applicant or guarantor give a short or thin record",
+      "raises_zero": "no past loans as co-applicant or guarantor to weigh against",
+      "lowers_zero": "no past loans as co-applicant or guarantor, so a thin record"
+    },
+    "sec_active_loans": {
+      "format": "count",
+      "value_from": "sec_active_loans",
+      "raises": "{value} active loans as co-applicant or guarantor is a safe level",
+      "lowers": "{value} active loans as co-applicant or guarantor adds risk",
+      "raises_zero": "no active loans as co-applicant or guarantor",
+      "lowers_zero": "no active loans as co-applicant or guarantor"
+    },
+    "sec_overdue_loans": {
+      "format": "count",
+      "value_from": "sec_overdue_loans",
+      "raises": "no overdue loans as co-applicant or guarantor",
+      "lowers": "{value} overdue loans as co-applicant or guarantor",
+      "lowers_zero": "no overdue loans as co-applicant or guarantor"
+    },
+    "sec_outstanding": {
+      "format": "inr",
+      "value_from": "sec_outstanding",
+      "raises": "outstanding balance as co-applicant or guarantor of {value} is manageable",
+      "lowers": "outstanding balance as co-applicant or guarantor of {value} adds risk",
+      "raises_zero": "nothing outstanding as co-applicant or guarantor",
+      "lowers_zero": "no outstanding balance as co-applicant or guarantor to show current repayment"
+    },
+    "sec_emi": {
+      "format": "inr",
+      "value_from": "sec_emi",
+      "raises": "monthly EMI as co-applicant or guarantor of {value} is manageable",
+      "lowers": "monthly EMI as co-applicant or guarantor of {value} adds repayment burden",
+      "raises_zero": "no existing EMIs as co-applicant or guarantor",
+      "lowers_zero": "no current EMIs as co-applicant or guarantor to show regular repayment"
+    },
+    "new_loans_6m": {
+      "format": "count",
+      "value_from": "new_loans_6m",
+      "raises": "{value} new loans in the last 6 months is a healthy pattern",
+      "lowers": "{value} new loans in the last 6 months adds risk",
+      "raises_zero": "no new loans in the last 6 months",
+      "lowers_zero": "no new loans in the last 6 months"
+    },
+    "missed_payment_loans_6m": {
+      "format": "count",
+      "value_from": "missed_payment_loans_6m",
+      "raises": "no missed payments in the last 6 months",
+      "lowers": "{value} loans with missed payments in the last 6 months",
+      "lowers_zero": "no missed payments in the last 6 months"
+    },
+    "avg_loan_age_months": {
+      "format": "months",
+      "value_from": "avg_loan_age_months",
+      "raises": "average loan age of {value} shows settled borrowing",
+      "lowers": "average loan age of {value} is short",
+      "raises_zero": "no loan age to weigh",
+      "lowers_zero": "no loan history to show settled borrowing"
+    },
+    "credit_history_months": {
+      "format": "months",
+      "value_from": "credit_history_months",
+      "raises": "credit history of {value}",
+      "lowers": "short credit history ({value})",
+      "raises_zero": "no credit history to weigh",
+      "lowers_zero": "no credit history yet"
+    },
+    "enquiries": {
+      "format": "count",
+      "value_from": "enquiries",
+      "raises": "{value} credit enquiries is a low number",
+      "lowers": "{value} credit enquiries suggests the borrower is seeking credit from many lenders",
+      "raises_zero": "no recent credit enquiries",
+      "lowers_zero": "no credit enquiries"
+    },
+    "pri_past_loan_amounts": {
+      "format": "inr",
+      "value_from": "pri_sanctioned",
+      "raises": "past loans as main borrower worth {value} show a repayment track record",
+      "lowers": "past loans as main borrower worth {value} add risk",
+      "raises_zero": "no large past loans as main borrower",
+      "lowers_zero": "no past loan track record as main borrower"
+    },
+    "sec_past_loan_amounts": {
+      "format": "inr",
+      "value_from": "sec_sanctioned",
+      "raises": "past loans as co-applicant or guarantor worth {value} show a repayment track record",
+      "lowers": "past loans as co-applicant or guarantor worth {value} add risk",
+      "raises_zero": "no large past loans as co-applicant or guarantor",
+      "lowers_zero": "no past loan track record as co-applicant or guarantor"
+    }
+  }
+}

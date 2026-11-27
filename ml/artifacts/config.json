@@ -1,0 +1,98 @@
+{
+  "model_version": "creditsaathi-lt-v1.0",
+  "trained_on": "L&T Vehicle Loan Default (Kaggle train.csv), real Indian borrowers; target = default on first EMI",
+  "split": {
+    "seed": 42,
+    "train": 163207,
+    "validation": 34973,
+    "test": 34974,
+    "stratified_by": "employment type and outcome"
+  },
+  "score_formula": "score = 300 + 600 * (1 - p_default), rounded",
+  "approval_rule": "approve if score >= score_cutoff (score_cutoff = score at pd_threshold)",
+  "threshold_method": "equal risk: largest approval set whose validation default rate does not exceed the Traditional rule's",
+  "traditional_rule": {
+    "bureau_cutoff": 700,
+    "rule": "approve if bureau score >= bureau_cutoff; with no score, approve only if salaried and PAN given",
+    "validation_default_rate_all": 0.1602,
+    "validation_default_rate_self_employed": 0.1706
+  },
+  "models": {
+    "main": {
+      "pd_threshold": 0.233226,
+      "score_cutoff": 760,
+      "note": "CreditSaathi model, all borrowers",
+      "file": "model.json",
+      "params": {
+        "eta": 0.020084101704965687,
+        "max_depth": 5,
+        "min_child_weight": 59.30831581834088,
+        "subsample": 0.6452792921351517,
+        "colsample_bytree": 0.9731593844694736,
+        "lambda": 0.018949101063541335,
+        "alpha": 0.0015834334567357317,
+        "gamma": 0.6528135856867007
+      },
+      "rounds": 1172
+    },
+    "se_only": {
+      "pd_threshold": 0.21438,
+      "score_cutoff": 771,
+      "note": "trained only on 500 self-employed records",
+      "file": "model_se_only.json",
+      "params": {
+        "eta": 0.05,
+        "max_depth": 2,
+        "min_child_weight": 1,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8
+      },
+      "rounds": 132,
+      "training_rows": 500
+    },
+    "transfer": {
+      "pd_threshold": 0.192797,
+      "score_cutoff": 784,
+      "note": "salaried borrowers + the same 500 self-employed records",
+      "file": "model_transfer.json",
+      "params": {
+        "eta": 0.020084101704965687,
+        "max_depth": 5,
+        "min_child_weight": 59.30831581834088,
+        "subsample": 0.6452792921351517,
+        "colsample_bytree": 0.9731593844694736,
+        "lambda": 0.018949101063541335,
+        "alpha": 0.0015834334567357317,
+        "gamma": 0.6528135856867007
+      },
+      "rounds": 842,
+      "training_rows": 69000
+    }
+  },
+  "monotone_constraints": {
+    "ltv": 1,
+    "pri_overdue_loans": 1,
+    "sec_overdue_loans": 1,
+    "missed_payment_loans_6m": 1,
+    "enquiries": 1,
+    "credit_history_months": -1,
+    "avg_loan_age_months": -1,
+    "aadhaar": -1,
+    "pan": -1,
+    "voter_id": -1,
+    "driving_licence": -1,
+    "passport": -1
+  },
+  "why_note": {
+    "top_raised": 3,
+    "top_lowered": 2,
+    "min_abs_contribution": 0.005
+  },
+  "never_model_inputs": [
+    "bureau_score",
+    "date_of_birth",
+    "age",
+    "state",
+    "fairness-group fields"
+  ]
+}
