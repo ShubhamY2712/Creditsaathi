@@ -1,5 +1,6 @@
 # Raw L&T data is not redistributed (Kaggle licence) - see data/README.md
 data/*.csv
+data/*.zip
 
 # Python
 __pycache__/
