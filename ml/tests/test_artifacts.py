@@ -36,6 +36,15 @@ def test_model_inputs_match_preprocess(scorer):
         assert booster.feature_names == MODEL_COLUMNS
 
 
+def test_model_name_and_version(scorer):
+    assert scorer.config["model_name"] == "CreditSaathi Risk Model v1.0"
+    assert scorer.config["model_version"] == "1.0"
+    result = scorer.score(MEENA)
+    assert result["model_name"] == "CreditSaathi Risk Model v1.0" and result["model_version"] == "1.0"
+    for cfg in scorer.config["models"].values():
+        assert cfg["file"].startswith("creditsaathi_risk_model_v1.0") and (ART / cfg["file"]).exists()
+
+
 def test_config_has_all_thresholds(scorer):
     cfg = scorer.config
     assert cfg["traditional_rule"]["bureau_cutoff"] == 700

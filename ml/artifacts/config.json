@@ -1,5 +1,6 @@
 {
-  "model_version": "creditsaathi-lt-v1.0",
+  "model_name": "CreditSaathi Risk Model v1.0",
+  "model_version": "1.0",
   "trained_on": "L&T Vehicle Loan Default (Kaggle train.csv), real Indian borrowers; target = default on first EMI",
   "split": {
     "seed": 42,
@@ -22,7 +23,7 @@
       "pd_threshold": 0.233226,
       "score_cutoff": 760,
       "note": "CreditSaathi model, all borrowers",
-      "file": "model.json",
+      "file": "creditsaathi_risk_model_v1.0.json",
       "params": {
         "eta": 0.020084101704965687,
         "max_depth": 5,
@@ -39,7 +40,7 @@
       "pd_threshold": 0.21438,
       "score_cutoff": 771,
       "note": "trained only on 500 self-employed records",
-      "file": "model_se_only.json",
+      "file": "creditsaathi_risk_model_v1.0_se_only.json",
       "params": {
         "eta": 0.05,
         "max_depth": 2,
@@ -54,7 +55,7 @@
       "pd_threshold": 0.192797,
       "score_cutoff": 784,
       "note": "salaried borrowers + the same 500 self-employed records",
-      "file": "model_transfer.json",
+      "file": "creditsaathi_risk_model_v1.0_transfer.json",
       "params": {
         "eta": 0.020084101704965687,
         "max_depth": 5,

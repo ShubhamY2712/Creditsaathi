@@ -1,6 +1,8 @@
-# CreditSaathi Risk Model v1 — Model Card
+# CreditSaathi Risk Model v1.0 — Model Card
 
-**Version:** `creditsaathi-lt-v1.0` · **Trained:** 27 Nov 2026 · **Files:** `ml/artifacts/`
+**Name:** CreditSaathi Risk Model v1.0 · **Version:** 1.0 · **Trained:** 27 Nov 2026
+
+**Files** (`ml/artifacts/`): `creditsaathi_risk_model_v1.0.json` (main model, scores every applicant), `creditsaathi_risk_model_v1.0_se_only.json` and `creditsaathi_risk_model_v1.0_transfer.json` (transfer-learning screen)
 
 ## What it does
 Predicts the probability *p* that a borrower **defaults on the first EMI**. The prototype turns it into a score and a decision:
@@ -117,5 +119,5 @@ The full list is in `metrics.json`.
 pip install -r ml/requirements.txt
 python ml/train.py --data data/train.csv      # about 12 min on 2 CPU cores
 python ml/evaluate.py --data data/train.csv   # about 5 min; writes ml/reports/metrics.json
-pytest ml/tests                               # 23 checks on the saved model files
+pytest ml/tests                               # 24 checks on the saved model files
 ```

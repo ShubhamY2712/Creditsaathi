@@ -1,5 +1,6 @@
 {
-  "version": "creditsaathi-lt-v1.0",
+  "model_name": "CreditSaathi Risk Model v1.0",
+  "version": "1.0",
   "steps": {
     "1": "Applicant",
     "2": "Loan",

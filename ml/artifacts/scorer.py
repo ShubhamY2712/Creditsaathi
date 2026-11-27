@@ -17,7 +17,6 @@ import xgboost as xgb
 from preprocess import MODEL_COLUMNS, form_to_features
 
 HERE = Path(__file__).resolve().parent
-MODEL_FILES = {"main": "model.json", "se_only": "model_se_only.json", "transfer": "model_transfer.json"}
 
 
 def pd_to_score(p):
@@ -58,9 +57,9 @@ class Scorer:
         fields = json.loads((folder / "features.json").read_text(encoding="utf-8"))["fields"]
         self.typical = {f["name"]: f["typical_range"] for f in fields if "typical_range" in f}
         self.models = {}
-        for key, name in MODEL_FILES.items():
+        for key, cfg in self.config["models"].items():
             booster = xgb.Booster()
-            booster.load_model(folder / name)
+            booster.load_model(folder / cfg["file"])
             self.models[key] = booster
 
     def _model_result(self, key, X, form):
@@ -109,6 +108,7 @@ class Scorer:
         bureau_f = np.nan if bureau is None else float(bureau)
         trad = bool(traditional_decision(bureau_f, form["employment_type"], form["pan"], trad_cfg["bureau_cutoff"]))
         result = {
+            "model_name": self.config["model_name"],
             "model_version": self.config["model_version"],
             "traditional": {"approved": trad, "why": traditional_note(
                 bureau_f, form["employment_type"], bool(form["pan"]), trad_cfg["bureau_cutoff"])},

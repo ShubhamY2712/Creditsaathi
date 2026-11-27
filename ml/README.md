@@ -1,13 +1,15 @@
-# ml/ — CreditSaathi models (for the backend team)
+# ml/ — CreditSaathi Risk Model v1.0 (for the backend team)
+
+**Model:** CreditSaathi Risk Model v1.0 (`model_version` "1.0"), XGBoost trained on real L&T vehicle-loan data. Results and limits: `reports/MODEL_CARD.md`.
 
 Everything the backend needs is in `artifacts/`. **Do not re-implement preprocessing or thresholds**; import them.
 
 ## Files
 | File | What it is |
 |---|---|
-| `artifacts/model.json` | Main CreditSaathi model (XGBoost, all L&T borrowers) |
-| `artifacts/model_se_only.json` | Trained only on 500 self-employed records (transfer screen, "without transfer") |
-| `artifacts/model_transfer.json` | Salaried borrowers + the same 500 self-employed (transfer screen, "with transfer") |
+| `artifacts/creditsaathi_risk_model_v1.0.json` | Main model: CreditSaathi Risk Model v1.0 (XGBoost, all L&T borrowers); scores every applicant |
+| `artifacts/creditsaathi_risk_model_v1.0_se_only.json` | Trained only on 500 self-employed records (transfer screen, "without transfer") |
+| `artifacts/creditsaathi_risk_model_v1.0_transfer.json` | Salaried borrowers + the same 500 self-employed (transfer screen, "with transfer") |
 | `artifacts/features.json` | All form fields: name, label, step, type, unit, min, max, help, `used_by` → serve as `GET /meta/fields` |
 | `artifacts/config.json` | Model version, approval line per model, Traditional cut-off (700), why-note settings |
 | `artifacts/reason_codes.json` | Sentences for the "why" notes |
@@ -44,7 +46,8 @@ result = scorer.score(form)
 `result` looks like:
 ```json
 {
-  "model_version": "creditsaathi-lt-v1.0",
+  "model_name": "CreditSaathi Risk Model v1.0",
+  "model_version": "1.0",
   "traditional":  {"approved": true, "why": "Approved: bureau score 742 is at or above the cut-off of 700."},
   "creditsaathi": {"pd": 0.0963, "score": 842, "approved": true,
                    "why": {"summary": "...", "raised_score": ["..."], "lowered_score": ["..."], "text": "..."}},
@@ -67,7 +70,7 @@ Map the result to the `applicants` table:
 | `trad_decision` | `traditional.approved` |
 | `trad_why` | `traditional.why` |
 | `transfer` | `transfer` |
-| `model_version` | `model_version` |
+| `model_version` | `model_version` ("1.0"; `model_name` is "CreditSaathi Risk Model v1.0") |
 
 ## Rules kept by the code
 - **Never model inputs:** bureau score, date of birth, state and fairness-group fields. The tests check this.

@@ -4,7 +4,7 @@ AI-driven alternative credit scoring prototype that shows, applicant by applican
 
 | Folder | Contents | Owner |
 |---|---|---|
-| `ml/` | Trained models, preprocessing, scorer, tests, model card | Shubham |
+| `ml/` | **CreditSaathi Risk Model v1.0** (trained models, preprocessing, scorer, tests, model card) | Shubham |
 | `backend/` | FastAPI app (to be added) | Team |
 | `frontend/` | Next.js app (to be added) | Team |
 | `data/` | How to get the L&T data (raw CSV not stored here) | — |

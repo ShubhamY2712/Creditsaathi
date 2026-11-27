@@ -1,7 +1,7 @@
 """Train the CreditSaathi models on real L&T data and write ml/artifacts/.
 
 Run from the repo root:  python ml/train.py --data data/train.csv
-Outputs: model.json, model_se_only.json, model_transfer.json, config.json,
+Outputs: creditsaathi_risk_model_v1.0.json, creditsaathi_risk_model_v1.0_se_only.json, creditsaathi_risk_model_v1.0_transfer.json, config.json,
          ml/reports/tuning.json (Optuna trials)
 """
 import argparse
@@ -23,7 +23,9 @@ sys.path.insert(0, str(ART))
 from preprocess import MODEL_COLUMNS, lt_audit, lt_to_forms, to_model_frame  # noqa: E402
 from scorer import pd_to_score, traditional_decision  # noqa: E402
 
-MODEL_VERSION = "creditsaathi-lt-v1.0"
+MODEL_NAME = "CreditSaathi Risk Model v1.0"
+MODEL_VERSION = "1.0"
+FILE_STEM = "creditsaathi_risk_model_v1.0"
 SPLIT_SEED = 42
 BUREAU_CUTOFF = 700        # common minimum CIBIL score Indian banks state for car loans
 SE_SAMPLE_SIZE = 500       # "small set" of self-employed records for the transfer screen
@@ -160,14 +162,15 @@ def main(data_path):
     tf_thr = matched_risk_threshold(predict(tf_bst, X.iloc[se_va]), y[se_va], trad_se_rate)
 
     # 3. Save artifacts
-    main_bst.save_model(ART / "model.json")
-    se_bst.save_model(ART / "model_se_only.json")
-    tf_bst.save_model(ART / "model_transfer.json")
+    main_bst.save_model(ART / f"{FILE_STEM}.json")
+    se_bst.save_model(ART / f"{FILE_STEM}_se_only.json")
+    tf_bst.save_model(ART / f"{FILE_STEM}_transfer.json")
 
     def model_cfg(thr, note):
         return {"pd_threshold": round(thr, 6), "score_cutoff": int(pd_to_score(thr)), "note": note}
 
     config = {
+        "model_name": MODEL_NAME,
         "model_version": MODEL_VERSION,
         "trained_on": "L&T Vehicle Loan Default (Kaggle train.csv), real Indian borrowers; target = default on first EMI",
         "split": {"seed": SPLIT_SEED, "train": len(tr), "validation": len(va), "test": len(te),
@@ -182,13 +185,13 @@ def main(data_path):
             "validation_default_rate_self_employed": round(trad_se_rate, 4),
         },
         "models": {
-            "main": {**model_cfg(main_thr, "CreditSaathi model, all borrowers"), "file": "model.json",
+            "main": {**model_cfg(main_thr, "CreditSaathi model, all borrowers"), "file": f"{FILE_STEM}.json",
                      "params": best, "rounds": main_bst.num_boosted_rounds()},
             "se_only": {**model_cfg(se_thr, f"trained only on {SE_SAMPLE_SIZE} self-employed records"),
-                        "file": "model_se_only.json", "params": se_params, "rounds": se_rounds,
+                        "file": f"{FILE_STEM}_se_only.json", "params": se_params, "rounds": se_rounds,
                         "training_rows": SE_SAMPLE_SIZE},
             "transfer": {**model_cfg(tf_thr, f"salaried borrowers + the same {SE_SAMPLE_SIZE} self-employed records"),
-                         "file": "model_transfer.json", "params": best, "rounds": tf_bst.num_boosted_rounds(),
+                         "file": f"{FILE_STEM}_transfer.json", "params": best, "rounds": tf_bst.num_boosted_rounds(),
                          "training_rows": int(len(pooled))},
         },
         "monotone_constraints": MONOTONE,
