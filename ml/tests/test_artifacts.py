@@ -62,7 +62,8 @@ def test_scoring_is_repeatable(scorer):
 
 
 @pytest.mark.parametrize("change", [{"bureau_score": 320}, {"bureau_score": 890}, {"bureau_score": None},
-                                    {"date_of_birth": "1960-01-01"}, {"state": "Kerala"}])
+                                    {"date_of_birth": "1960-01-01"}, {"state": "Kerala"},
+                                    {"gender": "Woman"}, {"homemaker": True}])
 def test_audit_fields_and_bureau_score_never_change_creditsaathi(scorer, change):
     base = scorer.score(MEENA)["creditsaathi"]
     assert scorer.score({**MEENA, **change})["creditsaathi"] == base
@@ -143,6 +144,7 @@ def test_bad_input_rejected():
 def test_features_json_covers_model_fields():
     fields = {f["name"] for f in json.loads((ART / "features.json").read_text(encoding="utf-8"))["fields"]}
     needed = set(MEENA) - {"name_tag", "date_of_birth", "state"}
+    assert {"gender", "homemaker"} <= fields
     assert needed <= fields
 
 

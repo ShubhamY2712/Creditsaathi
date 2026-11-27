@@ -119,5 +119,5 @@ The full list is in `metrics.json`.
 pip install -r ml/requirements.txt
 python ml/train.py --data data/train.csv      # about 12 min on 2 CPU cores
 python ml/evaluate.py --data data/train.csv   # about 5 min; writes ml/reports/metrics.json
-pytest ml/tests                               # 24 checks on the saved model files
+pytest ml/tests                               # 26 checks on the saved model files
 ```

@@ -29,6 +29,7 @@ scorer = Scorer()  # load once at startup
 
 form = {  # field names exactly as in features.json
     "name_tag": "Meena S", "date_of_birth": "1994-02-11", "state": "Maharashtra",
+    "gender": "Woman", "homemaker": False,     # audit only, never used by the model
     "employment_type": "Salaried",            # Salaried | Self-employed | Not stated
     "loan_amount": 55000, "asset_cost": 72000,  # LTV is calculated, don't send it
     "aadhaar": True, "pan": True, "voter_id": False, "driving_licence": True, "passport": False,

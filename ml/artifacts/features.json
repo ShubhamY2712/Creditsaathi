@@ -8,7 +8,7 @@
     "4": "Credit history"
   },
   "step_4_note": "In production these values come from a credit bureau API using PAN and consent. Here they are entered from the applicant's own credit report.",
-  "fairness_group_fields": "To be decided (e.g. gender, occupation). Add them to step 1 with used_by 'fairness audit only'; the model never reads them.",
+  "fairness_group_fields": "gender and homemaker (step 1) are audit-only; the model never reads them.",
   "fields": [
     {
       "name": "name_tag",
@@ -96,6 +96,34 @@
         "Self-employed",
         "Not stated"
       ]
+    },
+    {
+      "name": "gender",
+      "label": "Gender",
+      "step": 1,
+      "type": "select",
+      "unit": null,
+      "min": null,
+      "max": null,
+      "options": [
+        "Woman",
+        "Man",
+        "Other",
+        "Prefer not to say"
+      ],
+      "help": "Fairness audit only. Never used by the model.",
+      "used_by": "fairness audit only"
+    },
+    {
+      "name": "homemaker",
+      "label": "Homemaker",
+      "step": 1,
+      "type": "boolean",
+      "unit": null,
+      "min": null,
+      "max": null,
+      "help": "Fairness audit only. Never used by the model.",
+      "used_by": "fairness audit only"
     },
     {
       "name": "loan_amount",
