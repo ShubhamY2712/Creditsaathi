@@ -1,4 +1,4 @@
-# Used only by Vercel to deploy the backend (api/index.py). On the laptop use backend/requirements.txt.
+# Used only by Vercel to deploy the backend (index.py). On the laptop use backend/requirements.txt.
 fastapi==0.165.0
 sqlmodel==0.0.50
 psycopg[binary]

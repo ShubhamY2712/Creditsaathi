@@ -452,7 +452,7 @@ Before the panel: run `npm run build && npm start` once while online. Then check
 **Tests:** `cd backend && pytest` (12 checks). With both servers running: `cd frontend && npx playwright test` (set `CHROME_PATH` if Playwright's own browser isn't installed).
 
 **Online copy (Vercel):** two Vercel projects from this repo.
-- Backend: root directory = repo root. `api/index.py`, `vercel.json` and the root `requirements.txt` deploy FastAPI as a Python function. Set `DATABASE_URL` to a Postgres database (the laptop uses SQLite).
+- Backend: root directory = repo root. `index.py` and the root `requirements.txt` deploy FastAPI with Vercel's FastAPI preset. Set `DATABASE_URL` to a Postgres database (the laptop uses SQLite).
 - Frontend: root directory = `frontend/`. Set `BACKEND_URL` to the backend project's URL.
 
 ## 10. Testing and the "done" checklist
