@@ -25,3 +25,9 @@ out/
 Thumbs.db
 .vscode/
 .idea/
+!.env.example
+
+# Test output
+test-results/
+playwright-report/
+backend/openapi.json

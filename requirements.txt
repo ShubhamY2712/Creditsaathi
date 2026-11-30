@@ -1,0 +1,7 @@
+# Used only by Vercel to deploy the backend (api/index.py). On the laptop use backend/requirements.txt.
+fastapi==0.165.0
+sqlmodel==0.0.50
+psycopg[binary]
+xgboost-cpu==3.4.1
+numpy==2.5.3
+pandas==3.0.5

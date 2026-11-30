@@ -1,0 +1,7 @@
+frontend
+data
+ml/reports
+ml/tests
+backend/tests
+backend/*.db
+**/__pycache__

@@ -1,0 +1,47 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+
+/* Design tokens: README section 8. Don't add other colours. */
+@theme {
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --color-primary: #8b1e1e;
+  --color-secondary: #2f3c7e;
+  --color-accent: #c9a227;
+  --color-card: #f7f4ec;
+  --color-text: #2b2b2b;
+  --color-border: #e3d9c6;
+  --color-page: #ffffff;
+  --color-approved: #1b7f3b;
+  --color-approved-bg: #e8f5ec;
+  --color-declined: #b42318;
+  --color-declined-bg: #fdecea;
+  --color-warning: #8a5a00;
+  --color-warning-bg: #fff4d6;
+  --color-muted: #6e6458; /* captions; from the approved maroon-and-gold palette, darkened for contrast */
+}
+
+html {
+  background: var(--color-page);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-secondary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

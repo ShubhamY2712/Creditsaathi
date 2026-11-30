@@ -7,8 +7,8 @@ This README is the **build guide for the team**. Read it top to bottom once, the
 | Part | Folder | Status | Owner |
 |---|---|---|---|
 | ML model (CreditSaathi Risk Model v1.0) | `ml/` | ✅ Done | Shubham |
-| Backend (FastAPI) | `backend/` | To build | _to be assigned_ |
-| Frontend (Next.js) | `frontend/` | To build | _to be assigned_ |
+| Backend (FastAPI) | `backend/` | ✅ Done | Team |
+| Frontend (Next.js) | `frontend/` | ✅ Done | Team |
 | Data | `data/` | Raw CSV not in Git (Kaggle licence) | — |
 
 **Contents**
@@ -56,7 +56,7 @@ Each decision comes with a plain-language **"why"** note. Across all entered app
 3. **No hardcoded scores.** Every score is computed by the model when the applicant is saved or edited. Two different applicants must get two different scores.
 4. **Age, state, gender and homemaker are used only for the fairness audit**, never by the model. The bureau score is used only by the Traditional rule.
 5. **No login.** Enter real people's details only with their consent.
-6. **Vehicle (two-wheeler) loans only.** The model learned from two-wheeler loans: 98% were between ₹26,529 and ₹95,391. Bigger loans still get a score, but the app must show the warning the model returns.
+6. **Vehicle loans only.** The model learned from two-wheeler loans: 98% were between ₹26,529 and ₹95,391. The scorer still returns its out-of-range `warnings` in the API, but the app does not show them (Shubham's decision, 30 Nov 2026). Above about ₹1 lakh the score stops changing; say so if the panel asks.
 7. **Must run fully on the laptop without internet** (projector demo).
 8. **Never re-implement the ML logic.** The backend calls `ml/artifacts/scorer.py`; thresholds, cut-offs and file names come from `ml/artifacts/config.json`.
 
@@ -296,7 +296,9 @@ npm i -D openapi-typescript @playwright/test
 npx openapi-typescript http://localhost:8000/openapi.json -o lib/api-types.ts   # run while the backend is up
 ```
 
-Make sure `next` in `package.json` is **16.4.5 or later**. Put the API address in `frontend/.env.local`: `NEXT_PUBLIC_API_URL=http://localhost:8000`.
+Make sure `next` in `package.json` is **16.4.5 or later**. The browser always calls `/api/...` on the same site and `next.config.ts` forwards it to the backend. Set the backend address in `frontend/.env.local` only if it isn't `http://localhost:8000`: `BACKEND_URL=http://localhost:8000`.
+
+**As built:** the UI components are small hand-written Tailwind components in `frontend/components/` (the shadcn registry wasn't reachable from the build machine); they follow section 8 exactly.
 
 ### 7.2 Layout
 
@@ -444,6 +446,14 @@ npm run dev                                      # app: http://localhost:3000
 ```
 
 Before the panel: run `npm run build && npm start` once while online. Then check the whole flow with Wi-Fi off.
+
+**Sample applicants:** `python backend/seed_samples.py http://localhost:8000` adds 10 made-up applicants (not real people) covering salaried, self-employed, no credit history, low and high bureau scores, women and homemakers.
+
+**Tests:** `cd backend && pytest` (12 checks). With both servers running: `cd frontend && npx playwright test` (set `CHROME_PATH` if Playwright's own browser isn't installed).
+
+**Online copy (Vercel):** two Vercel projects from this repo.
+- Backend: root directory = repo root. `api/index.py`, `vercel.json` and the root `requirements.txt` deploy FastAPI as a Python function. Set `DATABASE_URL` to a Postgres database (the laptop uses SQLite).
+- Frontend: root directory = `frontend/`. Set `BACKEND_URL` to the backend project's URL.
 
 ## 10. Testing and the "done" checklist
 
