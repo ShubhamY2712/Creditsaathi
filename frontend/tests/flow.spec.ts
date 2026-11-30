@@ -153,3 +153,11 @@ test("farmers are asked about their land, and the documents match the work", asy
   await expect(page.locator("#f-years_in_work")).toHaveCount(0);
   await expect(page.getByLabel("College or university")).toBeVisible();
 });
+
+test("saved applicants can be filtered by loan type", async ({ page }) => {
+  await page.goto("/applicants");
+  await page.getByLabel("Loan type").selectOption("Gold loan");
+  await expect(page.getByText(/^Showing \d+ of \d+/)).toBeVisible();
+  const rows = page.getByRole("row");
+  await expect(rows.nth(1)).toContainText("Gold loan");
+});
