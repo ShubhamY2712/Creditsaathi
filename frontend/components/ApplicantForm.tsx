@@ -232,18 +232,18 @@ export default function ApplicantForm({ meta, applicant }: { meta: Meta; applica
           const state = n < step ? "done" : n === step ? "current" : "todo";
           return (
             <li key={name} aria-current={state === "current" ? "step" : undefined}
-              className={`flex flex-1 items-center gap-2 px-5 py-4 text-[15px] ${state === "current" ? "font-semibold text-primary" : "text-muted"}`}>
+              className={`flex flex-1 items-center gap-2 px-3 py-4 text-[15px] sm:px-5 ${state === "current" ? "font-semibold text-primary" : "text-muted"}`}>
               <span className={`flex size-7 items-center justify-center rounded-full text-[13px] ${
                 state === "current" ? "bg-primary text-white" : state === "done" ? "bg-approved-bg text-approved" : "border border-border"}`}>
                 {state === "done" ? <Check size={14} aria-hidden /> : n}
               </span>
-              {name}
+              <span className={state === "current" ? "" : "sr-only sm:not-sr-only"}>{name}</span>
             </li>
           );
         })}
       </ol>
 
-      <div className="p-6 lg:p-8">
+      <div className="p-4 sm:p-6 lg:p-8">
         {step === 1 && (
           <div className="grid gap-5 md:grid-cols-2">
             <div className="md:col-span-2">{field("name_tag", { label: "Applicant name" })}</div>
