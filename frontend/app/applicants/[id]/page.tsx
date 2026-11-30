@@ -4,7 +4,7 @@ import { Pencil } from "lucide-react";
 import Link from "next/link";
 import { use } from "react";
 import DecisionCard from "@/components/DecisionCard";
-import WhyNote from "@/components/WhyNote";
+import WhyNote, { type Explain } from "@/components/WhyNote";
 import { ButtonLink, QueryState } from "@/components/ui";
 import { type Applicant, type ModelResult, type Why, useApplicant } from "@/lib/api";
 import { COLLATERAL, INCOME_DOCS, maskPan } from "@/lib/application";
@@ -14,6 +14,7 @@ export default function ApplicantPage({ params }: { params: Promise<{ id: string
   const id = Number(use(params).id);
   const q = useApplicant(id);
   const a = q.data;
+  const ex = a?.explain as { traditional: Explain; creditsaathi: Explain } | undefined;
 
   return (
     <QueryState q={q}>
@@ -40,10 +41,10 @@ export default function ApplicantPage({ params }: { params: Promise<{ id: string
 
           <div className="grid gap-6 md:grid-cols-2">
             <DecisionCard title="Traditional" approved={a.traditional.approved} bureauScore={a.inputs.bureau_score as number | null}>
-              <WhyNote system="Traditional" approved={a.traditional.approved} why={a.traditional.why} />
+              <WhyNote system="Traditional" approved={a.traditional.approved} why={a.traditional.why} explain={ex?.traditional} />
             </DecisionCard>
             <DecisionCard title="CreditSaathi" approved={a.creditsaathi.approved} score={a.creditsaathi.score} highlight>
-              <WhyNote system="CreditSaathi" approved={a.creditsaathi.approved} why={a.creditsaathi.why as Why} />
+              <WhyNote system="CreditSaathi" approved={a.creditsaathi.approved} why={a.creditsaathi.why as Why} explain={ex?.creditsaathi} />
             </DecisionCard>
           </div>
 

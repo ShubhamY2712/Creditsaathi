@@ -160,6 +160,28 @@ Where a rate sits in its range: CIBIL 800+ near the bottom (5%), 750–799 at 15
 - Traditional, for business loans, also declines when the business is under 3 years old or there are no ITRs for 2 years (Bajaj Finance, IDFC First, Shriram Finance terms).
 - CreditSaathi's cash-flow route: a business owner or professional scoring 720–759 is approved when the business is at least 2 years old, the bank statement shows no bounced payments in 6 months and an average balance above the new EMI, and GST returns were filed for all 12 months (if registered). The 2-year minimum is the lowest published lender vintage; 720 and the other thresholds are our own, chosen to be strict. **This route is a lending-policy rule, not validated on repayment data:** a score of 720 means about a 30% chance of missing the first EMI against 23.3% at the 760 line, so these approvals carry more risk than the equal-risk comparison. In the paper, GST and bank-statement data appear only in the simulation.
 
+**Fields by type of work.** The form asks only what applies:
+- **Every applicant:** income, plus job, business or college name, and years in the work, labelled for each kind of work.
+- **Farmers:** a Farm section (land in acres, owned or leased, crops or livestock, Kisan Credit Card).
+- **Business owners and professionals:** business details.
+- **Homemakers with an income:** where the income comes from.
+- **Income proof:** the list matches the work (salary slips and Form 16; ITR and GST; land record and KCC passbook; platform payout statements; pension order; rent agreement).
+- **Students:** the co-applicant's income proof.
+- **Co-applicant and guarantor:** the credit report is asked for in step 4 with the applicant's. It has the same summary lines a CIBIL report shows: score, accounts, current balance, sanctioned amount, overdue accounts, DPD 30+/90+, settled or written-off accounts, account age and enquiries. The disbursed amount is not on a CIBIL report, so the form no longer asks for it; the model receives the sanctioned amount in its place.
+
+**Reasons and how to improve** (`backend/app/explain.py`). Each decision lists its reasons in plain words, and a decline lists what to do next, tailored to the applicant's work and the loan type:
+- documents to bring;
+- a smaller amount that fits the 50% EMI limit;
+- a longer tenure within the age limit;
+- a bigger down payment or more security;
+- card use under 30%;
+- fewer enquiries;
+- clearing overdue or settled accounts;
+- Mudra for young businesses;
+- a co-applicant or guarantor.
+
+Traditional lists only what its rule declines on. CreditSaathi translates the model's notes and the cash-flow check.
+
 **Lending checks on top of the score** (`apply_policy` in `backend/app/application.py`):
 - Both systems decline if all EMIs would take more than 50% of take-home income, or if any account was written off or settled.
 - Traditional also needs income proof, no payment 90+ days late in 24 months and at most one 30+ days late in 12 months, on top of the CIBIL 700 rule.

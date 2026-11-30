@@ -181,6 +181,20 @@ export interface components {
             home_income_source?: string | null;
             /** Income Received Via */
             income_received_via?: string | null;
+            /** Farm Land Acres */
+            farm_land_acres?: number | null;
+            /** Farm Land Ownership */
+            farm_land_ownership?: ("Owned" | "Leased" | "Owned and leased") | null;
+            /**
+             * Farm Activity
+             * @default
+             */
+            farm_activity: string;
+            /**
+             * Has Kcc
+             * @default false
+             */
+            has_kcc: boolean;
             /**
              * Has Co Applicant
              * @default false
@@ -548,6 +562,21 @@ export interface components {
              * @default false
              */
             pension_order: boolean;
+            /**
+             * Land Record
+             * @default false
+             */
+            land_record: boolean;
+            /**
+             * Kcc Passbook
+             * @default false
+             */
+            kcc_passbook: boolean;
+            /**
+             * Payout Statement
+             * @default false
+             */
+            payout_statement: boolean;
             /** Bureau Consent */
             bureau_consent: boolean;
             /**
@@ -592,6 +621,11 @@ export interface components {
              * @default 0
              */
             pri_emi: number;
+            /**
+             * Amount Overdue
+             * @default 0
+             */
+            amount_overdue: number;
             /**
              * Sec Total Loans
              * @default 0
@@ -690,6 +724,10 @@ export interface components {
             groups: string[];
             /** Loan */
             loan: {
+                [key: string]: unknown;
+            };
+            /** Explain */
+            explain: {
                 [key: string]: unknown;
             };
             /** Model Name */

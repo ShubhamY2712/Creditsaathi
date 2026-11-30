@@ -220,3 +220,14 @@ def test_homemaker_income_needs_a_source(client):
     a = client.post("/applicants", json={**hm, "home_income_source": "Home-based business (tiffin, tailoring, beauty, crafts)",
                                          "income_received_via": "UPI"}).json()
     assert "Self-employed" in a["groups"] and a["transfer"] is not None
+
+
+def test_reasons_and_how_to_improve(client):
+    a = client.post("/applicants", json={**MEENA, "monthly_income": 16000}).json()
+    for side in ("traditional", "creditsaathi"):
+        e = a["explain"][side]
+        assert any("lenders allow up to 50%" in r for r in e["reasons"])
+        assert any(t.startswith("Ask for about ₹") for t in e["improve"])
+    b = client.post("/applicants", json=RAVI).json()
+    assert any("not to self-employed applicants" in r for r in b["explain"]["traditional"]["reasons"])
+    assert b["explain"]["creditsaathi"]["reasons"][0] == "Score 794 clears the approval line of 760."

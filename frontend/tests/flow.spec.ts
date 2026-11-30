@@ -12,8 +12,8 @@ test("self-employed applicant with no credit history flows through every page", 
   await page.getByLabel("Dependents").fill("0");
   await page.getByLabel("Gender", { exact: true }).selectOption("Man");
   await page.getByLabel("Occupation", { exact: true }).selectOption("Self-employed - business owner");
-  await page.getByLabel("Years in this work").fill("4");
-  await page.getByLabel(/Monthly take-home income/).fill("28000");
+  await page.locator("#f-years_in_work").fill("4");
+  await page.locator("#f-monthly_income").fill("28000");
   await page.getByRole("button", { name: "Next" }).click();
 
   await page.getByLabel("Loan type").selectOption("Two-wheeler loan");
@@ -71,8 +71,8 @@ test("personal loans need security, within the lender's limits", async ({ page }
   await page.getByLabel("Dependents").fill("2");
   await page.getByLabel("Gender", { exact: true }).selectOption("Woman");
   await page.getByLabel("Occupation", { exact: true }).selectOption("Salaried - government");
-  await page.getByLabel("Years in this work").fill("5");
-  await page.getByLabel(/Monthly take-home income/).fill("60000");
+  await page.locator("#f-years_in_work").fill("5");
+  await page.locator("#f-monthly_income").fill("60000");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("Loan type").selectOption("Personal loan");
   await expect(page.getByLabel("Security for the loan")).toHaveValue("fd");
@@ -105,18 +105,14 @@ test("education loans ask for the course and show when repayment starts", async 
   await page.getByLabel("Dependents").fill("0");
   await page.getByLabel("Gender", { exact: true }).selectOption("Woman");
   await page.getByLabel("Occupation", { exact: true }).selectOption("Student");
-  await page.getByLabel("Years in this work").fill("0");
-  await page.getByLabel(/Monthly take-home income/).first().fill("0");
+  await page.locator("#f-monthly_income").fill("0");
   await page.getByLabel("Add a co-applicant").check();
-  await expect(page.getByRole("heading", { name: "Credit report of the co-applicant" })).toBeVisible();
   await page.getByLabel("Full name of the co-applicant").fill("Parent");
   await page.getByLabel("Relation to the applicant").selectOption("Parent");
   await page.getByLabel("Occupation of the co-applicant").selectOption("Salaried - government");
-  await page.getByLabel(/Monthly take-home income/).nth(1).fill("90000");
-  await page.getByLabel(/EMIs they already pay/).fill("0");
-  await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByText("Enter the number.").first()).toBeVisible(); // their credit report is asked for
-  await page.getByLabel("No credit history (co-applicant)").check();
+  await page.getByLabel(/Monthly take-home income of the co-applicant/).fill("90000");
+  await page.getByLabel(/EMIs the co-applicant already pays/).fill("0");
+  await expect(page.getByText("Their credit report is asked for in step 4.")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("Loan type").selectOption("Education loan");
   await page.getByLabel("Loan amount").fill("600000");
@@ -143,7 +139,17 @@ test("business owners are asked for bank and GST details", async ({ page }) => {
 test("homemakers with an income say where it comes from", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Occupation", { exact: true }).selectOption("Homemaker");
-  await page.getByLabel(/Monthly take-home income/).fill("12000");
+  await page.locator("#f-monthly_income").fill("12000");
   await expect(page.getByLabel("Where the income comes from")).toBeVisible();
   await expect(page.getByLabel("How it is received")).toBeVisible();
+});
+
+test("farmers are asked about their land, and the documents match the work", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Occupation", { exact: true }).selectOption("Farmer");
+  await expect(page.getByLabel("Land cultivated (acres)")).toBeVisible();
+  await expect(page.locator("#f-employer_or_business")).toHaveCount(0);
+  await page.getByLabel("Occupation", { exact: true }).selectOption("Student");
+  await expect(page.locator("#f-years_in_work")).toHaveCount(0);
+  await expect(page.getByLabel("College or university")).toBeVisible();
 });

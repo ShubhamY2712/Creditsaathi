@@ -8,7 +8,7 @@ import { type Resolver, useForm, type UseFormRegister } from "react-hook-form";
 import { z } from "zod";
 import { type Applicant, type ApplicantInput, ApiError, useSaveApplicant } from "@/lib/api";
 import {
-  BUSINESS, CO_RELATIONS, COLLATERAL, GUARANTOR_RELATIONS, guarantorNeeded, HOME_INCOME, RECEIVED_VIA, EDU_GRACE_MONTHS, eduMaxLoan, EMPLOYMENT, emi, ID_DOCS, INCOME_DOCS, LOAN_TYPES, MAX_FOIR,
+  BUSINESS, CO_RELATIONS, COLLATERAL, GUARANTOR_RELATIONS, guarantorNeeded, HOME_INCOME, RECEIVED_VIA, WORK_UI, EDU_GRACE_MONTHS, eduMaxLoan, EMPLOYMENT, emi, ID_DOCS, INCOME_DOCS, LOAN_TYPES, MAX_FOIR,
   maxLtv, maxTenure, price, rateRange, STATES,
 } from "@/lib/application";
 import { money } from "@/lib/format";
@@ -22,14 +22,14 @@ const HISTORY_COUNTS = [
   "written_off_settled", "enquiries",
 ];
 const HISTORY_MONEY = [
-  "pri_outstanding", "pri_sanctioned", "pri_disbursed", "pri_emi",
-  "sec_outstanding", "sec_sanctioned", "sec_disbursed", "sec_emi",
+  "pri_outstanding", "pri_sanctioned", "pri_emi", "amount_overdue",
+  "sec_outstanding", "sec_sanctioned", "sec_emi",
 ];
 const HISTORY_MONTHS = ["credit_history_months", "avg_loan_age_months"];
 // Co-applicant ("co_") and guarantor ("g_") share the same fields.
 const P_COUNTS = ["total_loans", "active_loans", "overdue_loans", "new_loans_6m", "missed_payment_loans_6m", "late_30_12m",
   "late_90_24m", "written_off_settled", "enquiries"];
-const P_MONEY = ["outstanding", "sanctioned", "disbursed"];
+const P_MONEY = ["outstanding", "sanctioned"];
 const P_MONTHS = ["credit_history_months", "avg_loan_age_months"];
 const pre = (p: string, list: string[]) => list.map((k) => p + k);
 const PEOPLE = ["co_", "g_"];
@@ -38,18 +38,19 @@ const BIZ_FIELDS = ["biz_turnover", "biz_gst_months_filed", "biz_avg_balance", "
 const months = (list: string[]) => list.flatMap((m) => [`${m}__y`, `${m}__m`]);
 
 // Which fields each step validates before moving on.
-const personFields = (p: string) => [...pre(p, ["name", "relation", "occupation", "monthly_income", "existing_emi",
-  "bureau_score", ...P_COUNTS, ...P_MONEY]), ...months(pre(p, P_MONTHS))];
-const CO_FIELDS = personFields("co_");
-const G_FIELDS = personFields("g_");
+const personBasics = (p: string) => pre(p, ["name", "relation", "occupation", "monthly_income", "existing_emi"]);
+const personReport = (p: string) => [...pre(p, ["bureau_score", ...P_COUNTS, ...P_MONEY]), ...months(pre(p, P_MONTHS))];
+const CO_FIELDS = [...personBasics("co_"), ...personReport("co_")];
+const G_FIELDS = [...personBasics("g_"), ...personReport("g_")];
+const FARM_FIELDS = ["farm_land_acres", "farm_land_ownership", "farm_activity"];
 const STEP_FIELDS: string[][] = [
   ["name_tag", "date_of_birth", "state", "city_tier", "gender", "marital_status", "dependents", "employment_type",
     "employer_or_business", "years_in_work", "monthly_income", "home_income_source", "income_received_via", ...BIZ_FIELDS,
-    "has_co_applicant", ...CO_FIELDS],
+    ...FARM_FIELDS, "has_co_applicant", ...personBasics("co_")],
   ["loan_type", "loan_purpose", "loan_amount", "collateral_type", "asset_value", "tenure_months", ...EDU_FIELDS,
     "edu_admission_letter"],
   ["pan_number", "aadhaar_last4", "pan"],
-  ["has_guarantor", ...G_FIELDS, "bureau_consent", "bureau_score", "card_utilisation", ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])],
+  [...personReport("co_"), "has_guarantor", ...G_FIELDS, "bureau_consent", "bureau_score", "card_utilisation", ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])],
 ];
 
 type Values = Record<string, string | boolean>;
@@ -73,13 +74,13 @@ const schema = z
       [
         ...["name_tag", "date_of_birth", "state", "city_tier", "gender", "marital_status", "dependents",
           "employment_type", "employer_or_business", "card_utilisation", ...CO_FIELDS, ...G_FIELDS,
-          "home_income_source", "income_received_via",
+          "home_income_source", "income_received_via", ...FARM_FIELDS,
           "years_in_work", "monthly_income", "loan_type", "loan_purpose", "loan_amount", "asset_value",
           "tenure_months", "collateral_type", ...EDU_FIELDS, ...BIZ_FIELDS, "pan_number", "aadhaar_last4", "bureau_score",
           ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])].map((k) => [k, s]),
         ...["homemaker", "has_co_applicant", "pan", "aadhaar", "bureau_consent", "no_credit_history",
           "co_pan", "co_aadhaar", "co_no_credit_history", "has_guarantor", "g_pan", "g_aadhaar", "g_no_credit_history",
-          "edu_admission_letter", "biz_gst_registered",
+          "edu_admission_letter", "biz_gst_registered", "has_kcc",
           ...ID_DOCS.map((d) => d.name), ...INCOME_DOCS.map((d) => d.name)].map((k) => [k, b]),
       ],
     ),
@@ -106,7 +107,14 @@ const schema = z
     if (!v.marital_status) add("marital_status", "Choose an option.");
     range("dependents", "number of dependents", 0, 15, true);
     if (!v.employment_type) add("employment_type", "Choose what the applicant does.");
-    range("years_in_work", "years in this work", 0, 60, true);
+    const work = WORK_UI[v.employment_type as string];
+    const homemakerEarns = v.employment_type === "Homemaker" && num(v.monthly_income) > 0;
+    if (work?.years && (v.employment_type !== "Homemaker" || homemakerEarns)) range("years_in_work", "number of years", 0, 60, true);
+    if (v.employment_type === "Farmer") {
+      range("farm_land_acres", "land in acres (0 if none)", 0, 10_000);
+      if (!v.farm_land_ownership) add("farm_land_ownership", "Choose whether the land is owned or leased.");
+      need("farm_activity", "crops or livestock");
+    }
     range("monthly_income", "monthly income (0 if none)", 0, 10_000_000);
     if (v.employment_type === "Student" && !v.has_co_applicant)
       add("has_co_applicant", "Students need a co-applicant, usually a parent.");
@@ -217,7 +225,7 @@ function defaults(a?: Applicant): Values {
   }
   for (const k of ["no_credit_history", "homemaker", "has_co_applicant", "pan", "aadhaar", "bureau_consent",
     "co_pan", "co_aadhaar", "co_no_credit_history", "has_guarantor", "g_pan", "g_aadhaar", "g_no_credit_history",
-    "edu_admission_letter", "biz_gst_registered",
+    "edu_admission_letter", "biz_gst_registered", "has_kcc",
     ...ID_DOCS.map((d) => d.name), ...INCOME_DOCS.map((d) => d.name)]) out[k] = Boolean(src[k] ?? false);
   for (const m of [...HISTORY_MONTHS, ...pre("co_", P_MONTHS), ...pre("g_", P_MONTHS)]) {
     const total = Number(src[m] ?? 0);
@@ -226,6 +234,15 @@ function defaults(a?: Applicant): Values {
   }
   return out;
 }
+
+const showEmployer = (v: Values) => {
+  const w = WORK_UI[v.employment_type as string];
+  return Boolean(w?.employer) && (v.employment_type !== "Homemaker" || Number(v.monthly_income) > 0);
+};
+const showYears = (v: Values) => {
+  const w = WORK_UI[v.employment_type as string];
+  return Boolean(w?.years) && (v.employment_type !== "Homemaker" || Number(v.monthly_income) > 0);
+};
 
 function personPayload(v: Values, p: string) {
   const none = v[`${p}no_credit_history`] === true;
@@ -253,13 +270,17 @@ function toPayload(v: Values): ApplicantInput {
     date_of_birth: v.date_of_birth,
     state: v.state,
     gender: v.gender,
-    homemaker: v.homemaker === true,
+    homemaker: v.employment_type === "Homemaker",
     marital_status: v.marital_status,
     dependents: Number(v.dependents),
     city_tier: v.city_tier,
     employment_type: v.employment_type,
-    employer_or_business: String(v.employer_or_business ?? "").trim(),
-    years_in_work: Number(v.years_in_work),
+    employer_or_business: showEmployer(v) ? String(v.employer_or_business ?? "").trim() : "",
+    years_in_work: showYears(v) ? Number(v.years_in_work) : 0,
+    ...(v.employment_type === "Farmer"
+      ? { farm_land_acres: Number(v.farm_land_acres), farm_land_ownership: v.farm_land_ownership,
+          farm_activity: String(v.farm_activity).trim(), has_kcc: v.has_kcc === true }
+      : {}),
     monthly_income: Number(v.monthly_income),
     ...(v.employment_type === "Homemaker" && Number(v.monthly_income) > 0
       ? { home_income_source: v.home_income_source, income_received_via: v.income_received_via }
@@ -385,47 +406,55 @@ function Duration({ name, label, reg, err, disabled }: { name: string; label: st
   );
 }
 
-function Person({ p, who, relations, reg, e, none }: {
-  p: string; who: string; relations: string[]; reg: Reg; e: (n: string) => string | undefined; none: boolean;
+function PersonBasics({ p, who, relations, reg, e }: {
+  p: string; who: string; relations: string[]; reg: Reg; e: (n: string) => string | undefined;
+}) {
+  return (
+    <div className={grid}>
+      <Text name={`${p}name`} label={`Full name of the ${who}`} reg={reg} err={e(`${p}name`)} autoComplete="off" />
+      <Select name={`${p}relation`} label="Relation to the applicant" reg={reg} err={e(`${p}relation`)} options={relations} />
+      <Select name={`${p}occupation`} label={`Occupation of the ${who}`} reg={reg} err={e(`${p}occupation`)} options={EMPLOYMENT} />
+      <Text name={`${p}monthly_income`} label={`Monthly take-home income of the ${who}`} unit="₹" type="number" min={0} reg={reg}
+        err={e(`${p}monthly_income`)} />
+      <Text name={`${p}existing_emi`} label={`EMIs the ${who} already pays each month`} unit="₹" type="number" min={0} reg={reg}
+        err={e(`${p}existing_emi`)} hint="Enter 0 if none" />
+      <div>
+        <span className="mb-1 block text-[15px] font-medium">KYC of the {who}</span>
+        <div className="grid grid-cols-2 gap-3">
+          <Tick name={`${p}pan`} label="PAN card" reg={reg} />
+          <Tick name={`${p}aadhaar`} label="Aadhaar" reg={reg} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The co-applicant's or guarantor's CIBIL report: the same summary lines as the applicant's. */
+function PersonReport({ p, who, reg, e, none }: {
+  p: string; who: string; reg: Reg; e: (n: string) => string | undefined; none: boolean;
 }) {
   const t = (k: string, label: string, unit?: string) => (
     <Text name={p + k} label={label} unit={unit} type="number" min={0} reg={reg} err={e(p + k)} disabled={none} />
   );
   return (
     <>
-      <div className={grid}>
-        <Text name={`${p}name`} label={`Full name of the ${who}`} reg={reg} err={e(`${p}name`)} autoComplete="off" />
-        <Select name={`${p}relation`} label="Relation to the applicant" reg={reg} err={e(`${p}relation`)} options={relations} />
-        <Select name={`${p}occupation`} label={`Occupation of the ${who}`} reg={reg} err={e(`${p}occupation`)} options={EMPLOYMENT} />
-        <Text name={`${p}monthly_income`} label={`Monthly take-home income of the ${who}`} unit="₹" type="number" min={0} reg={reg}
-          err={e(`${p}monthly_income`)} />
-        <Text name={`${p}existing_emi`} label="EMIs they already pay each month" unit="₹" type="number" min={0} reg={reg}
-          err={e(`${p}existing_emi`)} />
-        <div className="grid grid-cols-2 gap-3">
-          <Tick name={`${p}pan`} label="PAN card" reg={reg} />
-          <Tick name={`${p}aadhaar`} label="Aadhaar" reg={reg} />
-        </div>
-      </div>
-      <h3 className="pt-2 text-[15px] font-semibold">Credit report of the {who}</h3>
-      <p className="text-[14px] text-muted">CreditSaathi scores the {who} as a borrower too.</p>
       <Tick name={`${p}no_credit_history`} label={`No credit history (${who})`} reg={reg} />
       <div className={grid}>
         <Text name={`${p}bureau_score`} label={`CIBIL score of the ${who}`} type="number" min={300} max={900} reg={reg}
-          err={e(`${p}bureau_score`)} disabled={none} hint="Leave blank if they have no score." />
+          err={e(`${p}bureau_score`)} disabled={none} hint="Leave blank if the report shows no score (NH or NA)." />
         {t("enquiries", "Credit enquiries", "last 6 months")}
         {t("total_loans", "Accounts in total")}
         {t("active_loans", "Accounts open now")}
         {t("overdue_loans", "Accounts overdue now")}
-        {t("outstanding", "Current balance", "₹")}
-        {t("sanctioned", "Total sanctioned", "₹")}
-        {t("disbursed", "Total disbursed", "₹")}
-        {t("missed_payment_loans_6m", "Accounts with missed payments", "last 6 months")}
+        {t("outstanding", "Current balance across accounts", "₹")}
+        {t("sanctioned", "Total sanctioned amount", "₹")}
+        {t("missed_payment_loans_6m", "Accounts with a missed payment", "last 6 months")}
         {t("new_loans_6m", "Accounts opened", "last 6 months")}
-        {t("late_30_12m", "Payments 30+ days late", "last 12 months")}
-        {t("late_90_24m", "Payments 90+ days late", "last 24 months")}
+        {t("late_30_12m", "Payments 30+ days late (DPD 30+)", "last 12 months")}
+        {t("late_90_24m", "Payments 90+ days late (DPD 90+)", "last 24 months")}
         {t("written_off_settled", "Accounts written off or settled")}
         <Duration name={`${p}credit_history_months`} label="Age of oldest account" reg={reg} err={e(`${p}credit_history_months__y`)} disabled={none} />
-        <Duration name={`${p}avg_loan_age_months`} label="Average account age" reg={reg} err={e(`${p}avg_loan_age_months__y`)} disabled={none} />
+        <Duration name={`${p}avg_loan_age_months`} label="Average age of accounts" reg={reg} err={e(`${p}avg_loan_age_months__y`)} disabled={none} />
       </div>
     </>
   );
@@ -470,6 +499,7 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
   const repayAmount = amount * (1 + ((rate ?? 0) / 100) * (moratorium / 12));
   const newEmi = emi(repayAmount, rate ?? 0, Number(v.tenure_months) || 0);
   const coNone = v.co_no_credit_history === true;
+  const work = WORK_UI[v.employment_type as string];
   const gNeeded = LOAN_TYPES[v.loan_type as string] ? guarantorNeeded(v, coll) : undefined;
   const eduTop = isEdu && Number(v.edu_total_cost)
     ? eduMaxLoan(Number(v.edu_total_cost), Number(v.edu_scholarship) || 0, v.edu_location as string, amount) : undefined;
@@ -540,26 +570,36 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
             <Section title="Work and income">
               <div className={grid}>
                 <Select name="employment_type" label="Occupation" reg={reg} err={e("employment_type")} options={EMPLOYMENT} />
-                <Text name="employer_or_business" label="Employer or business name" reg={reg} err={e("employer_or_business")}
-                  hint="Optional" />
-                <Text name="years_in_work" label="Years in this work" type="number" min={0} reg={reg} err={e("years_in_work")} />
-                <Text name="monthly_income" label="Monthly take-home income" unit="₹" type="number" min={0} reg={reg}
-                  err={e("monthly_income")} hint="Enter 0 if the applicant has no income of their own" />
+                <Text name="monthly_income" label={work?.income ?? "Monthly take-home income"} unit="₹" type="number" min={0} reg={reg}
+                  err={e("monthly_income")} hint={work?.incomeHint ?? "Enter 0 if the applicant has no income of their own"} />
+                {showEmployer(v) && (
+                  <Text name="employer_or_business" label={work!.employer!} reg={reg} err={e("employer_or_business")} hint="Optional" />
+                )}
+                {showYears(v) && (
+                  <Text name="years_in_work" label={work!.years!} type="number" min={0} reg={reg} err={e("years_in_work")} />
+                )}
                 {v.employment_type === "Homemaker" && Number(v.monthly_income) > 0 && (
                   <>
                     <Select name="home_income_source" label="Where the income comes from" reg={reg} err={e("home_income_source")}
                       options={HOME_INCOME} />
                     <Select name="income_received_via" label="How it is received" reg={reg} err={e("income_received_via")}
                       options={RECEIVED_VIA} />
-                    <p className="text-[14px] text-muted md:col-span-2">
-                      Put the business or activity name and how long it has run in the fields above. Proof in step 3: bank
-                      statement or UPI history, Udyam registration for a home business, rent agreement, or pension order.
-                    </p>
                   </>
                 )}
-                <div className="md:col-span-2"><Tick name="homemaker" label="Homemaker" reg={reg} /></div>
               </div>
             </Section>
+            {v.employment_type === "Farmer" && (
+              <Section title="Farm">
+                <div className={grid}>
+                  <Text name="farm_land_acres" label="Land cultivated" unit="acres" type="number" step="0.1" min={0} reg={reg}
+                    err={e("farm_land_acres")} hint="Enter 0 for livestock only" />
+                  <Select name="farm_land_ownership" label="Land owned or leased" reg={reg} err={e("farm_land_ownership")}
+                    options={["Owned", "Leased", "Owned and leased"]} />
+                  <Text name="farm_activity" label="Crops or livestock" reg={reg} err={e("farm_activity")} placeholder="e.g. Wheat and soybean, dairy" />
+                  <Tick name="has_kcc" label="Has a Kisan Credit Card" reg={reg} />
+                </div>
+              </Section>
+            )}
             {BUSINESS.includes(v.employment_type as string) && (
               <Section title="Business details">
                 <p className="text-[14px] text-muted">
@@ -586,7 +626,8 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
                 Required for students and education loans, optional otherwise.
               </p>
               <Err msg={e("has_co_applicant")} />
-              {withCo && <Person p="co_" who="co-applicant" relations={CO_RELATIONS} reg={reg} e={e} none={coNone} />}
+              {withCo && <PersonBasics p="co_" who="co-applicant" relations={CO_RELATIONS} reg={reg} e={e} />}
+              {withCo && <p className="text-[14px] text-muted">Their credit report is asked for in step 4.</p>}
             </Section>
           </>
         )}
@@ -662,9 +703,16 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
               </div>
               <Err msg={e("pan")} />
             </Section>
-            <Section title="Income proof (applicant or co-applicant)">
+            <Section title={v.employment_type === "Student" ? "Income proof of the co-applicant" : "Income proof"}>
+              <p className="text-[14px] text-muted">
+                {v.employment_type === "Student"
+                  ? "Students repay from the co-applicant's income, so the bank asks for theirs."
+                  : "Tick what the applicant gives. Banks need at least one; ticked documents of an earning co-applicant also count."}
+              </p>
               <div className={grid}>
-                {INCOME_DOCS.map((d) => <Tick key={d.name} name={d.name} label={d.label} reg={reg} />)}
+                {INCOME_DOCS.filter((d) => (work?.docs ?? INCOME_DOCS.map((x) => x.name)).includes(d.name)).map((d) => (
+                  <Tick key={d.name} name={d.name} label={d.label} reg={reg} />
+                ))}
               </div>
             </Section>
           </>
@@ -681,7 +729,7 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
               <Text name="bureau_score" label="CIBIL score" type="number" min={300} max={900} reg={reg} err={e("bureau_score")}
                 disabled={noHistory} hint="Leave blank if the report shows no score (NH or NA)." />
               <Text name="card_utilisation" label="Credit card use" unit="% of limit" type="number" min={0} max={100} reg={reg}
-                err={e("card_utilisation")} disabled={noHistory} hint="Leave blank if the applicant has no credit card." />
+                err={e("card_utilisation")} disabled={noHistory} hint="Optional. Leave blank if the applicant has no credit card." />
             </div>
             <fieldset disabled={noHistory} className="space-y-8 disabled:opacity-60">
               <Section title="Loans and cards in the applicant's name">
@@ -691,7 +739,8 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
                   <Text name="pri_overdue_loans" label="Accounts overdue now" type="number" min={0} reg={reg} err={e("pri_overdue_loans")} />
                   <Text name="pri_outstanding" label="Current balance across accounts" unit="₹" type="number" min={0} reg={reg} err={e("pri_outstanding")} />
                   <Text name="pri_sanctioned" label="Total sanctioned amount" unit="₹" type="number" min={0} reg={reg} err={e("pri_sanctioned")} />
-                  <Text name="pri_disbursed" label="Total disbursed amount" unit="₹" type="number" min={0} reg={reg} err={e("pri_disbursed")} />
+                  <Text name="amount_overdue" label="Amount overdue" unit="₹" type="number" min={0} reg={reg} err={e("amount_overdue")}
+                    hint="Total unpaid past due date; 0 if none" />
                   <Text name="pri_emi" label="EMIs paid each month" unit="₹" type="number" min={0} reg={reg} err={e("pri_emi")} />
                 </div>
               </Section>
@@ -702,15 +751,14 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
                   <Text name="sec_overdue_loans" label="Accounts overdue now" type="number" min={0} reg={reg} err={e("sec_overdue_loans")} />
                   <Text name="sec_outstanding" label="Current balance" unit="₹" type="number" min={0} reg={reg} err={e("sec_outstanding")} />
                   <Text name="sec_sanctioned" label="Sanctioned amount" unit="₹" type="number" min={0} reg={reg} err={e("sec_sanctioned")} />
-                  <Text name="sec_disbursed" label="Disbursed amount" unit="₹" type="number" min={0} reg={reg} err={e("sec_disbursed")} />
                   <Text name="sec_emi" label="Monthly EMI" unit="₹" type="number" min={0} reg={reg} err={e("sec_emi")} />
                 </div>
               </Section>
               <Section title="Repayment record">
                 <div className={grid}>
                   <Text name="missed_payment_loans_6m" label="Accounts with a missed payment, last 6 months" type="number" min={0} reg={reg} err={e("missed_payment_loans_6m")} />
-                  <Text name="late_30_12m" label="Payments 30+ days late, last 12 months" type="number" min={0} reg={reg} err={e("late_30_12m")} />
-                  <Text name="late_90_24m" label="Payments 90+ days late, last 24 months" type="number" min={0} reg={reg} err={e("late_90_24m")} />
+                  <Text name="late_30_12m" label="Payments 30+ days late (DPD 30+), last 12 months" type="number" min={0} reg={reg} err={e("late_30_12m")} />
+                  <Text name="late_90_24m" label="Payments 90+ days late (DPD 90+), last 24 months" type="number" min={0} reg={reg} err={e("late_90_24m")} />
                   <Text name="written_off_settled" label="Accounts written off or settled" type="number" min={0} reg={reg} err={e("written_off_settled")} />
                 </div>
               </Section>
@@ -727,6 +775,15 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
               Copy these from the applicant&apos;s CIBIL report. In a live system they would come from the bureau with the
               applicant&apos;s consent.
             </p>
+            {withCo && (
+              <Section title="Co-applicant's credit report">
+                <p className="text-[14px] text-muted">
+                  CreditSaathi scores the co-applicant as a borrower too. If the applicant falls short, the loan can be approved on the
+                  co-applicant when their own income covers the EMIs.
+                </p>
+                <PersonReport p="co_" who="co-applicant" reg={reg} e={e} none={coNone} />
+              </Section>
+            )}
             <Section title="Guarantor">
               <Tick name="has_guarantor" label="Add a guarantor" reg={reg} />
               <p className="text-[14px] text-muted">
@@ -738,7 +795,11 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
               </p>
               <Err msg={e("has_guarantor")} />
               {v.has_guarantor === true && (
-                <Person p="g_" who="guarantor" relations={GUARANTOR_RELATIONS} reg={reg} e={e} none={v.g_no_credit_history === true} />
+                <>
+                  <PersonBasics p="g_" who="guarantor" relations={GUARANTOR_RELATIONS} reg={reg} e={e} />
+                  <h3 className="pt-2 text-[15px] font-semibold">Guarantor&apos;s credit report</h3>
+                  <PersonReport p="g_" who="guarantor" reg={reg} e={e} none={v.g_no_credit_history === true} />
+                </>
               )}
             </Section>
           </>

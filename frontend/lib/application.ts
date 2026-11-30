@@ -109,7 +109,33 @@ export const INCOME_DOCS = [
   { name: "gst_or_udyam", label: "GST or Udyam registration" },
   { name: "rent_agreement", label: "Rent agreement" },
   { name: "pension_order", label: "Pension payment order" },
+  { name: "land_record", label: "Land record (7/12, khatauni or patta)" },
+  { name: "kcc_passbook", label: "Kisan Credit Card passbook" },
+  { name: "payout_statement", label: "Platform payout statements (last 6 months)" },
 ];
+
+// What the form asks for each kind of work. null = not asked.
+type WorkUI = { employer: string | null; years: string | null; income: string; incomeHint?: string; docs: string[] };
+export const WORK_UI: Record<string, WorkUI> = {
+  "Salaried - private company": { employer: "Employer", years: "Years with this employer", income: "Monthly take-home salary",
+    docs: ["salary_slips", "form_16", "itr", "bank_statement"] },
+  "Salaried - government": { employer: "Department or office", years: "Years in service", income: "Monthly take-home salary",
+    docs: ["salary_slips", "form_16", "itr", "bank_statement"] },
+  "Self-employed - business owner": { employer: "Business name", years: "Years the business has run", income: "Monthly income from the business",
+    incomeHint: "Profit after expenses, as in the ITR", docs: ["itr", "bank_statement", "gst_or_udyam"] },
+  "Self-employed - professional": { employer: "Practice or firm", years: "Years in practice", income: "Monthly income from the practice",
+    incomeHint: "Profit after expenses, as in the ITR", docs: ["itr", "bank_statement", "gst_or_udyam"] },
+  Farmer: { employer: null, years: "Years farming", income: "Average monthly farm income", incomeHint: "Yearly income from crops or livestock, divided by 12",
+    docs: ["land_record", "kcc_passbook", "bank_statement", "itr"] },
+  "Gig or daily-wage worker": { employer: "Platform or main employer", years: "Years in this work", income: "Average monthly earnings",
+    incomeHint: "Average of the last 6 months of payouts", docs: ["payout_statement", "bank_statement", "itr"] },
+  Homemaker: { employer: "Business or activity name", years: "Years earning from this", income: "Monthly income of her or his own",
+    incomeHint: "Enter 0 if none; the co-applicant's income then carries the loan", docs: ["bank_statement", "gst_or_udyam", "rent_agreement", "pension_order", "itr"] },
+  Retired: { employer: "Former employer or pension source", years: null, income: "Monthly pension and other income",
+    docs: ["pension_order", "bank_statement", "rent_agreement", "itr"] },
+  Student: { employer: "College or university", years: null, income: "Monthly income (stipend or part-time)", incomeHint: "Enter 0 if none",
+    docs: ["salary_slips", "form_16", "itr", "bank_statement", "gst_or_udyam", "pension_order", "land_record"] },
+};
 
 // Why a bank would ask for a guarantor, or undefined. Mirrors guarantor_needed in backend/app/application.py.
 const NO_GUARANTOR_COLLATERAL = ["gold", "fd", "insurance", "securities", "vehicle_2w", "vehicle_car", "vehicle_used", "product"];

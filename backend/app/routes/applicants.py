@@ -7,6 +7,7 @@ from ..groups import LABELS, age_on, group_keys
 from ..models import Applicant, now
 from ..schemas import AUDIT_FIELDS, ApplicantIn, ApplicantOut
 from ..application import apply_policy, loan_figures, model_form, person_model_form, price
+from ..explain import explain
 from ..scoring import scorer
 
 router = APIRouter(prefix="/applicants", tags=["applicants"])
@@ -33,12 +34,21 @@ def _scored_fields(body: ApplicantIn) -> dict:
     }
 
 
+def _explain(a: Applicant, fig):
+    try:
+        return explain({**a.inputs, **a.audit}, fig, a.trad_decision, a.trad_why,
+                       {"score": a.cs_score, "approved": a.cs_decision, "why": a.cs_why})
+    except (KeyError, TypeError):  # rows saved before the current form
+        return {"traditional": {"reasons": [], "improve": []}, "creditsaathi": {"reasons": [], "improve": []}}
+
+
 def to_out(a: Applicant) -> ApplicantOut:
+    fig = loan_figures(a.inputs)
     return ApplicantOut(
         id=a.id, name_tag=a.name_tag, inputs=a.inputs, audit=a.audit,
         age=age_on(a.audit["date_of_birth"]),
         groups=[LABELS[k] for k in group_keys(a.inputs, a.audit)],
-        loan=loan_figures(a.inputs),
+        loan=fig, explain=_explain(a, fig),
         model_name=a.model_name, model_version=a.model_version,
         traditional={"approved": a.trad_decision, "why": a.trad_why},
         creditsaathi={"pd": a.cs_pd, "score": a.cs_score, "approved": a.cs_decision, "why": a.cs_why},

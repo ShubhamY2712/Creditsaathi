@@ -139,6 +139,9 @@ INCOME_DOCS = {
     "gst_or_udyam": "GST or Udyam registration",
     "rent_agreement": "Rent agreement",
     "pension_order": "Pension payment order",
+    "land_record": "Land record (7/12, khatauni or patta)",
+    "kcc_passbook": "Kisan Credit Card passbook",
+    "payout_statement": "Platform payout statements (last 6 months)",
 }
 HISTORY_FIELDS = (
     "pri_total_loans", "pri_active_loans", "pri_overdue_loans", "pri_outstanding", "pri_sanctioned",

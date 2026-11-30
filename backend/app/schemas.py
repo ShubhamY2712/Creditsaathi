@@ -37,6 +37,11 @@ class ApplicantIn(BaseModel):
     # Homemakers who earn: source of the income and how it arrives
     home_income_source: Optional[str] = None
     income_received_via: Optional[str] = None
+    # Farmers (land records, as banks ask for crop loans and Kisan Credit Cards)
+    farm_land_acres: Optional[float] = Field(default=None, ge=0, le=10_000)
+    farm_land_ownership: Optional[Literal["Owned", "Leased", "Owned and leased"]] = None
+    farm_activity: str = Field(default="", max_length=120)
+    has_kcc: bool = False
 
     # Co-applicant or guarantor (needed for students and education loans)
     has_co_applicant: bool = False
@@ -131,6 +136,9 @@ class ApplicantIn(BaseModel):
     gst_or_udyam: bool = False
     rent_agreement: bool = False
     pension_order: bool = False
+    land_record: bool = False
+    kcc_passbook: bool = False
+    payout_statement: bool = False
 
     # Step 4: credit report
     bureau_consent: bool
@@ -143,6 +151,7 @@ class ApplicantIn(BaseModel):
     pri_sanctioned: float = Money
     pri_disbursed: float = Money
     pri_emi: float = Money
+    amount_overdue: float = Money
     sec_total_loans: int = Count
     sec_active_loans: int = Count
     sec_overdue_loans: int = Count
@@ -223,6 +232,15 @@ class ApplicantIn(BaseModel):
             self.g_pan = self.g_aadhaar = self.g_no_credit_history = False
             for name in G_HISTORY:
                 setattr(self, name, 0)
+        if self.employment_type == "Farmer":
+            if self.farm_land_acres is None or not self.farm_land_ownership or not self.farm_activity.strip():
+                raise ValueError("Give the farm land (acres), whether it is owned or leased, and what is grown or reared")
+        else:
+            self.farm_land_acres, self.farm_land_ownership, self.farm_activity, self.has_kcc = None, None, "", False
+        # A CIBIL report shows the sanctioned amount; where the disbursed amount isn't given, it is taken as sanctioned.
+        for p in ("pri_", "sec_", "co_", "g_"):
+            if not getattr(self, p + "disbursed") and getattr(self, p + "sanctioned"):
+                setattr(self, p + "disbursed", getattr(self, p + "sanctioned"))
         if self.employment_type == "Homemaker" and self.monthly_income > 0:
             if self.home_income_source not in HOME_INCOME or self.income_received_via not in RECEIVED_VIA:
                 raise ValueError("Say where the homemaker's income comes from and how it is received")
@@ -318,6 +336,7 @@ class ApplicantOut(BaseModel):
     age: int
     groups: list[str]
     loan: dict  # emi, total_emi, foir, ltv, secured
+    explain: dict  # reasons and how to improve, for each system
     model_name: str
     model_version: str
     traditional: TraditionalOut
