@@ -340,6 +340,237 @@ EXTRAS = [
 ]
 
 
+
+# ---- Scenario set: one applicant per situation the app handles that the rows above don't already cover ----
+def _age_dob(name, age):
+    return (TODAY - timedelta(days=int(age * 365.25) + sum(map(ord, name)) % 150)).isoformat()
+
+
+def rep(score, total=3, active=1, emi=4000, sanc=None, hist=72, avg=30, enq=1, late30=0, late90=0, wo=0, missed=0,
+        overdue=0, util=None, new=0):
+    """A credit report summary (made up)."""
+    return report(score, pri_total_loans=total, pri_active_loans=active, pri_overdue_loans=overdue,
+                  pri_outstanding=emi * 18, pri_sanctioned=sanc or emi * 40, pri_disbursed=sanc or emi * 40,
+                  pri_emi=emi, enquiries=enq, late_30_12m=late30, late_90_24m=late90, written_off_settled=wo,
+                  missed_payment_loans_6m=missed, new_loans_6m=new, credit_history_months=hist,
+                  avg_loan_age_months=avg, card_utilisation=util, amount_overdue=overdue * 6000)
+
+
+def person(p, name, rel, occ, income, emi=0, score=None, none=False, total=3, active=1, sanc=400000, hist=96,
+           avg=40, enq=1, late30=0, pan=True):
+    """A co-applicant (p="co_") or guarantor (p="g_") with their own KYC and credit report."""
+    flag = "has_co_applicant" if p == "co_" else "has_guarantor"
+    d = {flag: True, p + "name": name, p + "relation": rel, p + "occupation": occ, p + "monthly_income": income,
+         p + "existing_emi": emi, p + "pan": pan, p + "aadhaar": True, p + "no_credit_history": none,
+         p + "bureau_score": None if none else score}
+    if not none:
+        d.update({p + "total_loans": total, p + "active_loans": active, p + "outstanding": emi * 18,
+                  p + "sanctioned": sanc, p + "disbursed": sanc, p + "credit_history_months": hist,
+                  p + "avg_loan_age_months": avg, p + "enquiries": enq, p + "late_30_12m": late30})
+    return d
+
+
+def biz(turnover, balance, bounces=0, gst_months=None):
+    return {"biz_turnover": turnover, "biz_avg_balance": balance, "biz_bounces_6m": bounces,
+            "biz_gst_registered": gst_months is not None, "biz_gst_months_filed": gst_months or 0}
+
+
+def S(name, age, gender, state, tier, marital, deps, occ, employer, years, income, loan_type, purpose, amount,
+      coll, asset, tenure, docs, r=None, co=None, g=None, more=None):
+    surname = name.split()[-1]
+    return extra(name, _age_dob(name, age), gender, state, tier, marital, deps, occ, employer, years, income,
+                 loan_type, purpose, amount, coll, asset, tenure, docs,
+                 pan_number=pan_for(name, surname) if "pan" in docs else "",
+                 aadhaar4=f"{sum(map(ord, name)) * 53 % 10000:04d}" if "aadhaar" in docs else "",
+                 homemaker=occ == "Homemaker", report=r, co={**(co or {}), **(g or {})}, more=more)
+
+
+SAL = ["pan", "aadhaar", "salary_slips", "form_16", "bank_statement"]
+BIZ = ["pan", "aadhaar", "itr", "bank_statement", "gst_or_udyam"]
+HB = "Home-based business (tiffin, tailoring, beauty, crafts)"
+
+SCENARIOS = [
+    # Home loans in each RBI LTV slab, and loans against property (residential and commercial)
+    S("Arvind Menon", 34, "Man", "Kerala", "Tier 1", "Married", 2, "Salaried - private company", "Private bank, branch officer",
+      8, 95000, "Car loan", "Family car", 800000, "vehicle_car", 950000, 60, SAL + ["itr", "driving_licence"],
+      rep(792, total=4, emi=6000, hist=110, util=18)),
+    S("Kavya Reddy", 29, "Woman", "Telangana", "Tier 1", "Single", 0, "Salaried - private company", "IT services company",
+      5, 110000, "Home loan", "2BHK flat in Hyderabad", 2600000, "home", 2900000, 300, SAL + ["itr"], rep(768, util=25)),
+    S("Suresh Bhatia", 41, "Man", "Delhi", "Tier 1", "Married", 2, "Salaried - government", "Central government office",
+      15, 140000, "Home loan", "3BHK flat in Dwarka", 5500000, "home", 7200000, 216, SAL + ["itr"], rep(735, emi=9000)),
+    S("Rajesh Agarwal", 46, "Man", "Rajasthan", "Tier 1", "Married", 3, "Self-employed - business owner", "Textile trading firm",
+      18, 260000, "Home loan", "Independent house in Jaipur", 9000000, "home", 13000000, 216, BIZ,
+      rep(805, total=6, active=2, emi=30000, hist=150), more=biz(21000000, 600000, 0, 12)),
+    S("Meena Kumari", 48, "Woman", "Bihar", "Tier 2", "Married", 2, "Salaried - government", "Government school teacher",
+      20, 62000, "Loan against property", "Daughter's wedding", 1500000, "property_res", 4000000, 120, SAL, rep(718)),
+    S("Farhan Qureshi", 39, "Man", "Uttar Pradesh", "Tier 2", "Married", 2, "Self-employed - business owner", "Wholesale grocery",
+      12, 120000, "Loan against property", "Second godown", 2000000, "property_com", 4500000, 120, BIZ,
+      rep(745, emi=8000), more=biz(9600000, 150000, 0, 12)),
+    # Gold loans in each RBI LTV tier
+    S("Ramu Naik", 52, "Man", "Odisha", "Tier 3", "Married", 3, "Farmer", "", 25, 18000, "Gold loan", "Kharif sowing",
+      200000, "gold", 280000, 12, ["aadhaar", "voter_id", "land_record", "kcc_passbook", "bank_statement"],
+      more={"farm_land_acres": 3, "farm_land_ownership": "Owned", "farm_activity": "Paddy", "has_kcc": True}),
+    S("Sanjay Kapoor", 44, "Man", "Punjab", "Tier 2", "Married", 2, "Self-employed - business owner", "Auto parts shop",
+      10, 90000, "Gold loan", "Stock for the festive season", 400000, "gold", 560000, 12, BIZ,
+      rep(688, late30=1, util=55), more=biz(7200000, 60000, 0, 11)),
+    S("Anita Shenoy", 50, "Woman", "Karnataka", "Tier 1", "Married", 1, "Self-employed - professional", "Dental clinic",
+      20, 180000, "Gold loan", "Clinic equipment", 600000, "gold", 850000, 24, BIZ, rep(762, emi=7000),
+      more=biz(4320000, 220000, 0, 12)),
+    # Consumer durable, used vehicle, two-wheeler and car at the LTV caps
+    S("Rohit Sawant", 23, "Man", "Maharashtra", "Tier 2", "Single", 0, "Salaried - private company", "Retail store supervisor",
+      2, 22000, "Consumer durable loan", "Laptop for an evening course", 40000, "product", 45000, 12,
+      ["pan", "aadhaar", "salary_slips", "bank_statement"]),
+    S("Imtiaz Ansari", 31, "Man", "Uttar Pradesh", "Tier 1", "Married", 2, "Gig or daily-wage worker", "App-based cab driver",
+      4, 38000, "Used vehicle loan", "Own cab instead of a rented one", 350000, "vehicle_used", 480000, 48,
+      ["pan", "aadhaar", "driving_licence", "bank_statement", "payout_statement"], rep(681, util=40, enq=3)),
+    S("Geeta Bhosale", 26, "Woman", "Maharashtra", "Tier 3", "Married", 1, "Salaried - private company", "Garment factory",
+      3, 18000, "Two-wheeler loan", "Scooter to reach the factory", 76000, "vehicle_2w", 80000, 36, SAL,
+      rep(705, total=1, emi=1500, hist=24, avg=24)),
+    S("Sameer Kulkarni", 32, "Man", "Karnataka", "Tier 1", "Married", 1, "Salaried - private company", "Automobile engineer",
+      8, 120000, "Car loan", "First car", 1000000, "vehicle_car", 1000000, 84, SAL + ["driving_licence"], rep(785)),
+    # Personal loans on each kind of security
+    S("Gopal Krishnan", 71, "Man", "Tamil Nadu", "Tier 2", "Married", 0, "Retired", "Retired railway employee", 0, 42000,
+      "Personal loan", "Knee surgery", 150000, "insurance", 200000, 36, ["pan", "aadhaar", "pension_order", "bank_statement"],
+      rep(810, total=3, active=0, emi=0, sanc=500000, hist=240, avg=96, enq=0)),
+    S("Nikhil Joshi", 36, "Man", "Maharashtra", "Tier 1", "Married", 1, "Self-employed - professional", "Chartered accountant practice",
+      9, 150000, "Personal loan", "Office renovation", 300000, "securities", 800000, 36, BIZ, rep(745, emi=6000),
+      more=biz(3600000, 180000, 0, 12)),
+    S("Lata Pawar", 54, "Woman", "Maharashtra", "Tier 3", "Widowed", 1, "Salaried - government", "Zilla parishad clerk", 25,
+      48000, "Personal loan", "House repair", 1200000, "property_res", 3000000, 60, SAL, rep(700, late30=1, util=35)),
+    S("Varun Saxena", 31, "Man", "Uttar Pradesh", "Tier 1", "Single", 0, "Salaried - private company", "Software tester", 5,
+      65000, "Personal loan", "Sister's wedding", 300000, "fd", 350000, 36, SAL, rep(701, util=85, enq=2)),
+    # Education loans: abroad with property, small loan in India, no admission letter, scholarship
+    S("Aditi Sharma", 22, "Woman", "Delhi", "Tier 1", "Single", 0, "Student", "Recent B.Tech graduate", 0, 0, "Education loan",
+      "MS in Computer Science", 2500000, "property_res", 6000000, 120, ["pan", "aadhaar", "passport", "itr", "bank_statement", "salary_slips"],
+      co=person("co_", "Rakesh Sharma", "Parent", "Salaried - government", 180000, emi=15000, score=801, total=5, sanc=2500000, hist=200),
+      more={"edu_course": "MS Computer Science", "edu_institute": "Technical university in Germany", "edu_location": "Abroad",
+            "edu_course_months": 24, "edu_total_cost": 3000000, "edu_admission_letter": True}),
+    S("Pooja Yadav", 19, "Woman", "Uttar Pradesh", "Tier 3", "Single", 0, "Student", "Nursing college", 0, 0, "Education loan",
+      "B.Sc Nursing fees", 350000, "none", None, 120, ["aadhaar", "land_record", "bank_statement"],
+      co=person("co_", "Ram Prakash Yadav", "Parent", "Farmer", 15000, none=True, pan=False),
+      more={"edu_course": "B.Sc Nursing", "edu_institute": "Government nursing college, Lucknow", "edu_location": "India",
+            "edu_course_months": 48, "edu_total_cost": 360000, "edu_admission_letter": True}),
+    S("Karan Malhotra", 21, "Man", "Punjab", "Tier 2", "Single", 0, "Student", "Final-year B.Com", 0, 0, "Education loan",
+      "MBA fees", 600000, "none", None, 96, ["pan", "aadhaar", "itr", "bank_statement"],
+      co=person("co_", "Vijay Malhotra", "Parent", "Self-employed - business owner", 90000, emi=10000, score=760),
+      more={"edu_course": "MBA", "edu_institute": "Private business school, Pune", "edu_location": "India",
+            "edu_course_months": 24, "edu_total_cost": 700000, "edu_admission_letter": False}),
+    S("Sneha Iyer", 20, "Woman", "Tamil Nadu", "Tier 1", "Single", 0, "Student", "Architecture student", 0, 0, "Education loan",
+      "B.Arch fees", 500000, "none", None, 84, ["pan", "aadhaar", "salary_slips", "form_16", "bank_statement"],
+      co=person("co_", "Lakshmi Iyer", "Parent", "Salaried - private company", 85000, emi=5000, score=778),
+      more={"edu_course": "B.Arch", "edu_institute": "Anna University", "edu_location": "India", "edu_course_months": 60,
+            "edu_total_cost": 800000, "edu_scholarship": 250000, "edu_admission_letter": True}),
+    # Business loans: young business without ITR, machinery, commercial property
+    S("Vivek Rana", 27, "Man", "Haryana", "Tier 2", "Single", 0, "Self-employed - business owner", "Mobile accessories shop",
+      1, 40000, "Business loan", "Opening stock", 300000, "none", None, 36, ["pan", "aadhaar", "bank_statement", "gst_or_udyam"],
+      rep(742, total=1, emi=3000, hist=30, avg=20), more=biz(3200000, 30000, 0)),
+    S("Harish Patel", 45, "Man", "Gujarat", "Tier 2", "Married", 2, "Self-employed - business owner", "Plastic moulding unit",
+      14, 160000, "Business loan", "New moulding machine", 1500000, "machinery", 2400000, 60, BIZ, rep(781, emi=12000),
+      more=biz(12800000, 250000, 0, 12)),
+    S("Naveen Rao", 38, "Man", "Andhra Pradesh", "Tier 2", "Married", 2, "Self-employed - business owner", "Hardware store",
+      8, 110000, "Business loan", "Second outlet", 2000000, "property_com", 4200000, 84, BIZ, rep(722, late30=1, emi=8000),
+      more=biz(8800000, 140000, 0, 12)),
+    # Cash-flow checks that fail: GST gaps, low balance, a young business
+    S("Asif Khan", 33, "Man", "Madhya Pradesh", "Tier 2", "Married", 1, "Self-employed - business owner", "Electronics repair",
+      6, 55000, "Personal loan", "Workshop tools", 200000, "gold", 260000, 24, BIZ,
+      rep(722, missed=1, late30=1, enq=2), more=biz(4400000, 40000, 0, 8)),
+    S("Deepa Nair", 37, "Woman", "Kerala", "Tier 2", "Divorced", 1, "Self-employed - professional", "Yoga studio", 5, 50000,
+      "Personal loan", "Studio flooring", 250000, "fd", 300000, 36, BIZ, rep(728, enq=3, util=60), more=biz(1200000, 3000, 0)),
+    # Declines on bank checks
+    S("Manish Gupta", 35, "Man", "Maharashtra", "Tier 1", "Married", 2, "Salaried - private company", "Logistics firm", 7, 60000,
+      "Car loan", "Bigger car", 900000, "vehicle_car", 1000000, 60, SAL, rep(770, total=5, active=3, emi=22000)),
+    S("Rakesh Tiwari", 42, "Man", "Madhya Pradesh", "Tier 2", "Married", 3, "Salaried - private company", "Pharma sales",
+      12, 58000, "Two-wheeler loan", "Bike for field visits", 90000, "vehicle_2w", 105000, 36, SAL, rep(728, total=5, wo=1)),
+    S("Sunil Chauhan", 40, "Man", "Himachal Pradesh", "Tier 3", "Married", 2, "Self-employed - business owner", "Small hotel",
+      9, 75000, "Gold loan", "Repairs before the tourist season", 150000, "gold", 210000, 12, BIZ,
+      rep(712, late90=1, late30=1, missed=1), more=biz(6000000, 90000, 0, 12)),
+    S("Pratibha Singh", 30, "Woman", "Jharkhand", "Tier 2", "Married", 1, "Salaried - government", "Railway clerk", 6, 52000,
+      "Two-wheeler loan", "Scooter", 80000, "vehicle_2w", 95000, 36, SAL, rep(716, late30=2, missed=1)),
+    S("Bhola Paswan", 47, "Man", "Bihar", "Tier 3", "Married", 4, "Gig or daily-wage worker", "Construction labourer", 15, 14000,
+      "Gold loan", "Hospital bills", 50000, "gold", 75000, 12, ["aadhaar", "voter_id"]),
+    # Guarantors: a required one who can't carry the loan, an optional one
+    S("Ajay Thakur", 26, "Man", "Himachal Pradesh", "Tier 2", "Single", 0, "Salaried - private company", "Hotel front office",
+      3, 32000, "Home loan", "1BHK in Shimla", 1200000, "home", 1400000, 300, SAL,
+      g=person("g_", "Om Prakash Thakur", "Other relative", "Salaried - private company", 25000, emi=8000, score=702)),
+    S("Simran Kaur", 24, "Woman", "Punjab", "Tier 1", "Single", 0, "Salaried - private company", "Bank call centre", 2, 30000,
+      "Two-wheeler loan", "Scooter for work", 85000, "vehicle_2w", 100000, 36, SAL,
+      g=person("g_", "Harjeet Singh", "Parent", "Salaried - government", 90000, score=790)),
+    # Co-applicant lifts a weak applicant
+    S("Vinod Shetty", 45, "Man", "Karnataka", "Tier 2", "Married", 2, "Salaried - private company", "Hotel manager", 14, 55000,
+      "Car loan", "Family car", 600000, "vehicle_car", 750000, 60, SAL, rep(640, late30=1, util=70, enq=3),
+      co=person("co_", "Asha Shetty", "Spouse", "Salaried - government", 85000, score=785)),
+    # Homemakers: no income (spouse co-applicant), and each source of income
+    S("Rekha Devi", 39, "Woman", "Uttar Pradesh", "Tier 3", "Married", 2, "Homemaker", "", 0, 0, "Gold loan",
+      "Son's school fees", 60000, "gold", 90000, 12, ["aadhaar", "voter_id", "bank_statement"],
+      co=person("co_", "Shyam Lal", "Spouse", "Gig or daily-wage worker", 18000, none=True, pan=False)),
+    S("Smita Kulkarni", 35, "Woman", "Maharashtra", "Tier 2", "Married", 2, "Homemaker", "Home tuition, classes 5 to 8", 6,
+      16000, "Two-wheeler loan", "Scooter to reach students", 70000, "vehicle_2w", 85000, 24, ["pan", "aadhaar", "bank_statement"],
+      more={"home_income_source": "Tuition or coaching from home", "income_received_via": "UPI"}),
+    S("Laxmi Bai", 42, "Woman", "Madhya Pradesh", "Tier 3", "Married", 3, "Homemaker", "SHG pickle making", 4, 9000,
+      "Gold loan", "Pickle jars and spices in bulk", 40000, "gold", 55000, 12, ["aadhaar", "voter_id", "bank_statement"],
+      rep(705, total=2, emi=1200, sanc=60000, hist=48, avg=20),
+      more={"home_income_source": "Self-help group (SHG) activity", "income_received_via": "Bank transfer"}),
+    S("Kamala Pillai", 63, "Woman", "Kerala", "Tier 2", "Widowed", 0, "Homemaker", "Family pension", 8, 21000,
+      "Personal loan", "Cataract surgery", 100000, "fd", 150000, 24, ["pan", "aadhaar", "pension_order", "bank_statement"],
+      rep(790, total=1, active=0, emi=0, sanc=100000, hist=120, avg=120, enq=0),
+      more={"home_income_source": "Pension or family pension", "income_received_via": "Bank transfer"}),
+    S("Usha Mehta", 58, "Woman", "Gujarat", "Tier 1", "Married", 0, "Homemaker", "Interest on fixed deposits", 10, 12000,
+      "Personal loan", "Grandson's admission", 150000, "fd", 400000, 12, ["pan", "aadhaar", "bank_statement"],
+      more={"home_income_source": "Interest on deposits", "income_received_via": "Bank transfer"}),
+    S("Shabnam Begum", 34, "Woman", "Kerala", "Tier 3", "Married", 2, "Homemaker", "Husband works in Dubai", 5, 30000,
+      "Consumer durable loan", "Washing machine", 30000, "product", 34000, 12, ["pan", "aadhaar", "bank_statement"],
+      more={"home_income_source": "Money sent by a family member", "income_received_via": "Bank transfer"}),
+    # Farmers: leased land with KCC, owned and leased
+    S("Balwinder Singh", 37, "Man", "Punjab", "Tier 3", "Married", 2, "Farmer", "", 15, 30000, "Two-wheeler loan",
+      "Motorcycle for the farm", 80000, "vehicle_2w", 95000, 36,
+      ["pan", "aadhaar", "land_record", "kcc_passbook", "bank_statement", "driving_licence"],
+      rep(735, total=2, emi=2500, sanc=300000, hist=72),
+      more={"farm_land_acres": 6, "farm_land_ownership": "Leased", "farm_activity": "Wheat and paddy", "has_kcc": True}),
+    S("Ramesh Patil", 55, "Man", "Maharashtra", "Tier 3", "Married", 3, "Farmer", "", 30, 40000, "Personal loan",
+      "Daughter's wedding", 200000, "fd", 250000, 24, ["pan", "aadhaar", "land_record", "kcc_passbook", "bank_statement"],
+      rep(758, total=3, emi=3000, sanc=400000, hist=150),
+      more={"farm_land_acres": 8, "farm_land_ownership": "Owned and leased", "farm_activity": "Sugarcane", "has_kcc": True}),
+    # Tenure limited by age
+    S("Mohan Das", 62, "Man", "West Bengal", "Tier 1", "Married", 0, "Retired", "Retired bank officer", 0, 60000, "Home loan",
+      "Smaller flat near family", 2000000, "home", 3500000, 150, ["pan", "aadhaar", "passport", "pension_order", "bank_statement"],
+      rep(800, total=4, active=0, emi=0, sanc=1500000, hist=260, avg=100, enq=0)),
+    S("Prakash Jha", 54, "Man", "Bihar", "Tier 2", "Married", 2, "Salaried - government", "Post office", 30, 70000, "Home loan",
+      "Flat in Patna", 1500000, "home", 2500000, 66, SAL, rep(742, emi=5000)),
+    S("Jagdish Prasad", 58, "Man", "Uttar Pradesh", "Tier 2", "Married", 1, "Self-employed - business owner", "Sweet shop",
+      25, 85000, "Home loan", "Ground-floor house", 1800000, "home", 3000000, 78, BIZ, rep(771, emi=4000),
+      more=biz(6800000, 100000, 0, 12)),
+    # Gender, region and age spread
+    S("Kiran Shinde", 28, "Other", "Maharashtra", "Tier 1", "Single", 0, "Salaried - private company", "Fashion retail", 4,
+      42000, "Two-wheeler loan", "Scooter", 95000, "vehicle_2w", 110000, 36, SAL, rep(748)),
+    S("Alex D'Souza", 33, "Prefer not to say", "Goa", "Tier 2", "Single", 0, "Self-employed - professional",
+      "Freelance graphic designer", 6, 70000, "Personal loan", "New computer and software", 250000, "fd", 300000, 36,
+      ["pan", "aadhaar", "itr", "bank_statement"], rep(776), more=biz(1680000, 60000, 0)),
+    S("Lalremruati Sailo", 30, "Woman", "Mizoram", "Tier 3", "Married", 1, "Salaried - government", "State health department",
+      6, 45000, "Two-wheeler loan", "Scooter", 90000, "vehicle_2w", 100000, 36, SAL, rep(722)),
+    S("Bilal Ahmad", 35, "Man", "Jammu and Kashmir", "Tier 2", "Married", 2, "Self-employed - business owner", "Dry fruit trading",
+      10, 70000, "Gold loan", "Walnut stock after harvest", 300000, "gold", 420000, 12, BIZ, rep(698, util=45),
+      more=biz(5600000, 80000, 0, 12)),
+    S("Rahul Paswan", 19, "Man", "Delhi", "Tier 1", "Single", 0, "Gig or daily-wage worker", "Quick-commerce delivery rider",
+      1, 20000, "Two-wheeler loan", "Electric scooter for deliveries", 85000, "vehicle_2w", 100000, 36,
+      ["aadhaar", "driving_licence", "bank_statement", "payout_statement"]),
+    S("Ritu Bansal", 34, "Woman", "Haryana", "Tier 1", "Married", 1, "Self-employed - professional", "Paediatric clinic", 6,
+      220000, "Car loan", "Car for home visits", 1200000, "vehicle_car", 1400000, 60, BIZ + ["driving_licence"], rep(812),
+      more=biz(5280000, 300000, 0, 12)),
+    S("Tarun Malik", 29, "Man", "Haryana", "Tier 2", "Single", 0, "Salaried - private company", "Sales executive", 4, 40000,
+      "Two-wheeler loan", "Bike", 100000, "vehicle_2w", 115000, 36, SAL, rep(724, enq=6, new=2)),
+    S("Sushma Hegde", 66, "Woman", "Karnataka", "Tier 2", "Married", 0, "Retired", "Retired school principal", 0, 55000,
+      "Gold loan", "Grandchild's wedding gift", 250000, "gold", 300000, 12, ["pan", "aadhaar", "pension_order", "bank_statement"],
+      rep(788, total=2, active=0, emi=0, sanc=300000, hist=180, avg=90, enq=0)),
+    S("Anil Kujur", 43, "Man", "Chhattisgarh", "Tier 3", "Married", 3, "Gig or daily-wage worker", "Mason, daily wages", 12,
+      16000, "Consumer durable loan", "Water pump", 25000, "product", 28000, 12, ["aadhaar", "voter_id", "bank_statement"]),
+    S("Nisha Verma", 27, "Woman", "Uttarakhand", "Tier 2", "Single", 0, "Self-employed - professional", "Physiotherapist",
+      3, 45000, "Business loan", "Clinic equipment", 500000, "none", None, 60, ["pan", "aadhaar", "itr", "bank_statement"],
+      rep(768, total=2, emi=3500, hist=48), more=biz(1080000, 50000, 0)),
+    S("Joseph Fernandes", 50, "Man", "Goa", "Tier 2", "Married", 2, "Self-employed - business owner", "Fishing boat owner",
+      22, 65000, "Loan against property", "New boat engine", 1000000, "property_res", 3000000, 120, BIZ,
+      rep(705, late30=1, util=50, emi=7000), more=biz(5200000, 45000, 1, 12)),
+]
+
 def samples():
     data = json.loads((Path(__file__).parent / "sample_data" / "kaggle_rows.json").read_text())
     rows = [dict(zip(data["cols"], r)) for r in data["rows"]]
@@ -352,7 +583,7 @@ def samples():
             a["name_tag"] = f"{pool[(pool.index(first) + 1) % len(pool)]} {surname}"
         seen.add(a["name_tag"])
         out.append(a)
-    return out + EXTRAS
+    return out + EXTRAS + SCENARIOS
 
 
 def post(body):
