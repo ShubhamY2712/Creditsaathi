@@ -3,237 +3,286 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { type Resolver, useForm, type UseFormRegister } from "react-hook-form";
 import { z } from "zod";
-import { type Applicant, type ApplicantInput, type Field, type Meta, ApiError, useSaveApplicant } from "@/lib/api";
-import { ltv, money } from "@/lib/format";
+import { type Applicant, type ApplicantInput, ApiError, useSaveApplicant } from "@/lib/api";
+import { EMPLOYMENT, emi, ID_DOCS, INCOME_DOCS, LOAN_TYPES, MAX_FOIR, STATES } from "@/lib/application";
+import { money } from "@/lib/format";
 import { Button, ErrorNote } from "./ui";
 
+const STEPS = ["Applicant and income", "Loan", "Documents", "Credit report"];
+
+const HISTORY_COUNTS = [
+  "pri_total_loans", "pri_active_loans", "pri_overdue_loans", "sec_total_loans", "sec_active_loans",
+  "sec_overdue_loans", "new_loans_6m", "missed_payment_loans_6m", "late_30_12m", "late_90_24m",
+  "written_off_settled", "enquiries",
+];
+const HISTORY_MONEY = [
+  "pri_outstanding", "pri_sanctioned", "pri_disbursed", "pri_emi",
+  "sec_outstanding", "sec_sanctioned", "sec_disbursed", "sec_emi",
+];
+const HISTORY_MONTHS = ["credit_history_months", "avg_loan_age_months"];
+
+// Which fields each step validates before moving on.
+const STEP_FIELDS: string[][] = [
+  ["name_tag", "date_of_birth", "state", "gender", "employment_type", "employer_or_business", "years_in_work", "monthly_income"],
+  ["loan_type", "loan_purpose", "loan_amount", "asset_value", "tenure_months", "interest_rate"],
+  ["pan_number", "aadhaar_last4", "pan"],
+  ["bureau_consent", "bureau_score", ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])],
+];
+
 type Values = Record<string, string | boolean>;
+const s = z.string().optional();
+const b = z.boolean().optional();
 
-const NUMERIC = new Set<Field["type"]>(["money", "integer"]);
-const HISTORY_SKIP = new Set(["no_credit_history"]); // step-4 fields that the "no credit history" switch doesn't clear
+const num = (v: unknown) => (v === "" || v === undefined ? NaN : Number(v));
 
-/** Build the Zod schema from GET /meta/fields so limits always match the backend. */
-function buildSchema(fields: Field[]) {
-  const shape: Record<string, z.ZodTypeAny> = {};
-  for (const f of fields) {
-    if (f.type === "calculated") continue;
-    if (f.type === "boolean" || f.type === "switch") shape[f.name] = z.boolean().optional();
-    else if (f.type === "months") {
-      shape[`${f.name}__y`] = z.string().optional();
-      shape[`${f.name}__m`] = z.string().optional();
-    } else shape[f.name] = z.string().optional(); // disabled inputs come through as undefined
-  }
-  return z.object(shape).superRefine((v, ctx) => {
+const schema = z
+  .object(
+    Object.fromEntries(
+      [
+        ...["name_tag", "date_of_birth", "state", "gender", "employment_type", "employer_or_business",
+          "years_in_work", "monthly_income", "loan_type", "loan_purpose", "loan_amount", "asset_value",
+          "tenure_months", "interest_rate", "pan_number", "aadhaar_last4", "bureau_score",
+          ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])].map((k) => [k, s]),
+        ...["homemaker", "pan", "aadhaar", "bureau_consent", "no_credit_history",
+          ...ID_DOCS.map((d) => d.name), ...INCOME_DOCS.map((d) => d.name)].map((k) => [k, b]),
+      ],
+    ),
+  )
+  .superRefine((v, ctx) => {
     const add = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
-    const noHistory = v.no_credit_history === true;
-    for (const f of fields) {
-      const inHistory = f.step === 4 && !HISTORY_SKIP.has(f.name);
-      if (noHistory && inHistory) continue;
-      const val = v[f.name] as string | undefined;
-      if (f.type === "text" && !val?.trim()) add(f.name, `Enter the ${f.label.toLowerCase()}.`);
-      if (f.type === "select" && !val) add(f.name, `Choose the ${f.label.toLowerCase()}.`);
-      if (f.type === "date") {
-        if (!val) add(f.name, "Enter the date of birth.");
-        else {
-          const age = (Date.now() - new Date(val).getTime()) / (365.25 * 864e5);
-          if (age < 18 || age > 100) add(f.name, "The applicant must be between 18 and 100 years old.");
-        }
-      }
-      if (NUMERIC.has(f.type)) {
-        if (f.name === "bureau_score" && !val) continue; // blank = no bureau score
-        const n = Number(val);
-        if (val === "" || val === undefined || Number.isNaN(n)) add(f.name, `Enter the ${f.label.toLowerCase()}.`);
-        else if (f.type === "integer" && !Number.isInteger(n)) add(f.name, "Enter a whole number.");
-        else if (f.min !== null && n < f.min) add(f.name, `Must be at least ${f.unit === "INR" ? money(f.min) : f.min}.`);
-        else if (f.max !== null && n > f.max) add(f.name, `Must be at most ${f.unit === "INR" ? money(f.max) : f.max}.`);
-      }
-      if (f.type === "months") {
-        const y = Number(v[`${f.name}__y`] || 0);
-        const m = Number(v[`${f.name}__m`] || 0);
-        if (!Number.isInteger(y) || !Number.isInteger(m) || y < 0 || m < 0 || m > 11)
-          add(`${f.name}__y`, "Enter whole years and 0–11 months.");
-        else if (f.max !== null && y * 12 + m > f.max) add(`${f.name}__y`, `Must be at most ${f.max / 12} years.`);
-      }
-    }
-    if (Number(v.loan_amount) > Number(v.asset_cost)) add("loan_amount", "The loan can't be more than the vehicle cost.");
-  });
-}
+    const need = (k: string, label: string) => !String(v[k] ?? "").trim() && add(k, `Enter the ${label}.`);
+    const range = (k: string, label: string, lo: number, hi: number, whole = false) => {
+      const n = num(v[k]);
+      if (Number.isNaN(n)) add(k, `Enter the ${label}.`);
+      else if (whole && !Number.isInteger(n)) add(k, "Enter a whole number.");
+      else if (n < lo || n > hi) add(k, `Must be between ${lo.toLocaleString("en-IN")} and ${hi.toLocaleString("en-IN")}.`);
+    };
 
-function defaults(fields: Field[], a?: Applicant): Values {
+    need("name_tag", "applicant's name");
+    if (!v.date_of_birth) add("date_of_birth", "Enter the date of birth.");
+    else {
+      const age = (Date.now() - new Date(v.date_of_birth as string).getTime()) / (365.25 * 864e5);
+      if (age < 18 || age > 100) add("date_of_birth", "The applicant must be between 18 and 100 years old.");
+    }
+    if (!v.state) add("state", "Choose the state.");
+    if (!v.gender) add("gender", "Choose an option.");
+    if (!v.employment_type) add("employment_type", "Choose what the applicant does.");
+    range("years_in_work", "years in this work", 0, 60, true);
+    range("monthly_income", "monthly income", 1, 10_000_000);
+
+    const type = LOAN_TYPES[v.loan_type as string];
+    if (!type) add("loan_type", "Choose the loan type.");
+    range("loan_amount", "loan amount", 5000, 50_000_000);
+    if (type?.secured) {
+      range("asset_value", type.assetLabel!.toLowerCase(), 1, 200_000_000);
+      if (num(v.loan_amount) > num(v.asset_value)) add("loan_amount", "The loan can't be more than the value of what it is secured on.");
+    }
+    range("tenure_months", "tenure", 3, 360, true);
+    range("interest_rate", "interest rate", 5, 36);
+
+    if (v.pan && !/^[A-Z]{3}[ABCFGHLJPTK][A-Z]\d{4}[A-Z]$/.test(String(v.pan_number ?? "").trim().toUpperCase()))
+      add("pan_number", "PAN number must look like ABCPE1234F.");
+    if (v.aadhaar && !/^\d{4}$/.test(String(v.aadhaar_last4 ?? "").trim()))
+      add("aadhaar_last4", "Enter the last 4 digits.");
+    if (!v.pan && !v.aadhaar && !ID_DOCS.some((d) => v[d.name])) add("pan", "Tick at least one identity document.");
+
+    if (!v.bureau_consent) add("bureau_consent", "The applicant must agree to the credit check.");
+    if (!v.no_credit_history) {
+      if (v.bureau_score) range("bureau_score", "CIBIL score", 300, 900, true);
+      HISTORY_COUNTS.forEach((k) => range(k, "number", 0, 100, true));
+      HISTORY_MONEY.forEach((k) => range(k, "amount", 0, 100_000_000));
+      for (const m of HISTORY_MONTHS) {
+        const y = num(v[`${m}__y`] || 0);
+        const mo = num(v[`${m}__m`] || 0);
+        if (!Number.isInteger(y) || !Number.isInteger(mo) || y < 0 || mo < 0 || mo > 11)
+          add(`${m}__y`, "Enter whole years and 0–11 months.");
+      }
+      if (num(v.pri_active_loans) > num(v.pri_total_loans)) add("pri_active_loans", "Can't be more than total accounts.");
+      if (num(v.sec_active_loans) > num(v.sec_total_loans)) add("sec_active_loans", "Can't be more than total accounts.");
+    }
+  });
+
+function defaults(a?: Applicant): Values {
   const src: Record<string, unknown> = a ? { name_tag: a.name_tag, ...a.audit, ...a.inputs } : {};
   const out: Values = {};
-  for (const f of fields) {
-    const v = src[f.name];
-    if (f.type === "calculated") continue;
-    if (f.type === "boolean" || f.type === "switch") out[f.name] = Boolean(v ?? false);
-    else if (f.type === "months") {
-      const m = Number(v ?? 0);
-      out[`${f.name}__y`] = a ? String(Math.floor(m / 12)) : "";
-      out[`${f.name}__m`] = a ? String(m % 12) : "";
-    } else out[f.name] = v === null || v === undefined ? "" : String(v);
+  for (const k of [...STEP_FIELDS.flat(), "no_credit_history", "homemaker", "aadhaar",
+    ...ID_DOCS.map((d) => d.name), ...INCOME_DOCS.map((d) => d.name)]) {
+    if (k.includes("__")) continue;
+    const v = src[k];
+    out[k] = typeof v === "boolean" ? v : v === null || v === undefined ? "" : String(v);
   }
+  for (const k of ["no_credit_history", "homemaker", "pan", "aadhaar", "bureau_consent",
+    ...ID_DOCS.map((d) => d.name), ...INCOME_DOCS.map((d) => d.name)]) out[k] = Boolean(src[k] ?? false);
+  for (const m of HISTORY_MONTHS) {
+    const total = Number(src[m] ?? 0);
+    out[`${m}__y`] = a ? String(Math.floor(total / 12)) : "";
+    out[`${m}__m`] = a ? String(total % 12) : "";
+  }
+  if (!a) out.interest_rate = "";
   return out;
 }
 
-function toPayload(fields: Field[], v: Values): ApplicantInput {
-  const out: Record<string, unknown> = {};
+function toPayload(v: Values): ApplicantInput {
   const noHistory = v.no_credit_history === true;
-  for (const f of fields) {
-    if (f.type === "calculated") continue;
-    const zeroed = noHistory && f.step === 4 && !HISTORY_SKIP.has(f.name);
-    if (f.type === "boolean" || f.type === "switch") out[f.name] = v[f.name] === true;
-    else if (f.type === "months")
-      out[f.name] = zeroed ? 0 : Number(v[`${f.name}__y`] || 0) * 12 + Number(v[`${f.name}__m`] || 0);
-    else if (f.name === "bureau_score") out[f.name] = zeroed || v[f.name] === "" ? null : Number(v[f.name]);
-    else if (NUMERIC.has(f.type)) out[f.name] = zeroed ? 0 : Number(v[f.name]);
-    else out[f.name] = typeof v[f.name] === "string" ? (v[f.name] as string).trim() : v[f.name];
-  }
+  const n = (k: string) => (noHistory ? 0 : Number(v[k] || 0));
+  const secured = LOAN_TYPES[v.loan_type as string]?.secured;
+  const out: Record<string, unknown> = {
+    name_tag: String(v.name_tag).trim(),
+    date_of_birth: v.date_of_birth,
+    state: v.state,
+    gender: v.gender,
+    homemaker: v.homemaker === true,
+    employment_type: v.employment_type,
+    employer_or_business: String(v.employer_or_business ?? "").trim(),
+    years_in_work: Number(v.years_in_work),
+    monthly_income: Number(v.monthly_income),
+    loan_type: v.loan_type,
+    loan_purpose: String(v.loan_purpose ?? "").trim(),
+    loan_amount: Number(v.loan_amount),
+    asset_value: secured ? Number(v.asset_value) : null,
+    tenure_months: Number(v.tenure_months),
+    interest_rate: Number(v.interest_rate),
+    pan: v.pan === true,
+    pan_number: v.pan ? String(v.pan_number).trim().toUpperCase() : "",
+    aadhaar: v.aadhaar === true,
+    aadhaar_last4: v.aadhaar ? String(v.aadhaar_last4).trim() : "",
+    bureau_consent: v.bureau_consent === true,
+    no_credit_history: noHistory,
+    bureau_score: noHistory || !v.bureau_score ? null : Number(v.bureau_score),
+  };
+  for (const d of [...ID_DOCS, ...INCOME_DOCS]) out[d.name] = v[d.name] === true;
+  for (const k of [...HISTORY_COUNTS, ...HISTORY_MONEY]) out[k] = n(k);
+  for (const m of HISTORY_MONTHS) out[m] = noHistory ? 0 : Number(v[`${m}__y`] || 0) * 12 + Number(v[`${m}__m`] || 0);
   return out as ApplicantInput;
 }
 
 const INPUT =
   "w-full rounded-md border border-border bg-page px-3 py-2 text-[16px] disabled:bg-card disabled:text-muted aria-[invalid=true]:border-declined";
 
+type Reg = UseFormRegister<Values>;
+
 function Err({ msg }: { msg?: string }) {
   return msg ? <p className="mt-1 text-[14px] text-declined">{msg}</p> : null;
 }
 
-function Input({
-  f,
-  label,
-  register,
-  error,
-  disabled,
-  hint,
-}: {
-  f: Field;
-  label?: string;
-  register: UseFormRegister<Values>;
-  error?: string;
-  disabled?: boolean;
-  hint?: string;
-}) {
-  const id = `f-${f.name}`;
-  const text = label ?? f.label;
-  if (f.type === "boolean" || f.type === "switch") {
-    return (
-      <label className="flex items-center gap-3 rounded-md border border-border px-3 py-2.5">
-        <input type="checkbox" {...register(f.name)} disabled={disabled} className="size-4 accent-primary" />
-        <span className="text-[16px]">{text}</span>
-      </label>
-    );
-  }
-  if (f.type === "months") {
-    return (
-      <div>
-        <span className="mb-1 block text-[15px] font-medium">{text}</span>
-        <div className="flex gap-2">
-          <label className="flex flex-1 items-center gap-2">
-            <input type="number" min={0} inputMode="numeric" {...register(`${f.name}__y`)} disabled={disabled}
-              aria-invalid={!!error} className={INPUT} aria-label={`${text}, years`} />
-            <span className="text-[14px] text-muted">yr</span>
-          </label>
-          <label className="flex flex-1 items-center gap-2">
-            <input type="number" min={0} max={11} inputMode="numeric" {...register(`${f.name}__m`)} disabled={disabled}
-              className={INPUT} aria-label={`${text}, months`} />
-            <span className="text-[14px] text-muted">mo</span>
-          </label>
-        </div>
-        <Err msg={error} />
-      </div>
-    );
-  }
+function Text({ name, label, reg, err, type = "text", hint, unit, disabled, ...rest }: {
+  name: string; label: string; reg: Reg; err?: string; type?: string; hint?: string; unit?: string; disabled?: boolean;
+} & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <div>
-      <label htmlFor={id} className="mb-1 block text-[15px] font-medium">
-        {text}
-        {f.unit === "INR" && <span className="font-normal text-muted"> (₹)</span>}
+      <label htmlFor={`f-${name}`} className="mb-1 block text-[15px] font-medium">
+        {label}
+        {unit && <span className="font-normal text-muted"> ({unit})</span>}
       </label>
-      {f.type === "select" ? (
-        <select id={id} {...register(f.name)} disabled={disabled} aria-invalid={!!error} className={INPUT}>
-          <option value="">Choose…</option>
-          {f.options?.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <input
-          id={id}
-          type={f.type === "date" ? "date" : NUMERIC.has(f.type) ? "number" : "text"}
-          inputMode={NUMERIC.has(f.type) ? "numeric" : undefined}
-          min={f.min ?? undefined}
-          max={f.type === "date" ? new Date().toISOString().slice(0, 10) : (f.max ?? undefined)}
-          {...register(f.name)}
-          disabled={disabled}
-          aria-invalid={!!error}
-          className={INPUT}
-        />
-      )}
+      <input id={`f-${name}`} type={type} inputMode={type === "number" ? "decimal" : undefined} {...reg(name)}
+        disabled={disabled} aria-invalid={!!err} className={INPUT} {...rest} />
       {hint && <p className="mt-1 text-[14px] text-muted">{hint}</p>}
-      <Err msg={error} />
+      <Err msg={err} />
     </div>
   );
 }
 
-export default function ApplicantForm({ meta, applicant }: { meta: Meta; applicant?: Applicant }) {
+function Select({ name, label, reg, err, options }: { name: string; label: string; reg: Reg; err?: string; options: string[] }) {
+  return (
+    <div>
+      <label htmlFor={`f-${name}`} className="mb-1 block text-[15px] font-medium">{label}</label>
+      <select id={`f-${name}`} {...reg(name)} aria-invalid={!!err} className={INPUT}>
+        <option value="">Choose…</option>
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+      <Err msg={err} />
+    </div>
+  );
+}
+
+function Tick({ name, label, reg, disabled, children }: { name: string; label: string; reg: Reg; disabled?: boolean; children?: React.ReactNode }) {
+  return (
+    <div className="rounded-md border border-border px-3 py-2.5">
+      <label className="flex items-center gap-3">
+        <input type="checkbox" {...reg(name)} disabled={disabled} className="size-4 accent-primary" />
+        <span className="text-[16px]">{label}</span>
+      </label>
+      {children && <div className="mt-2 pl-7">{children}</div>}
+    </div>
+  );
+}
+
+function Duration({ name, label, reg, err, disabled }: { name: string; label: string; reg: Reg; err?: string; disabled?: boolean }) {
+  return (
+    <div>
+      <span className="mb-1 block text-[15px] font-medium">{label}</span>
+      <div className="flex gap-2">
+        {(["y", "m"] as const).map((part) => (
+          <label key={part} className="flex flex-1 items-center gap-2">
+            <input type="number" min={0} max={part === "m" ? 11 : undefined} inputMode="numeric" {...reg(`${name}__${part}`)}
+              disabled={disabled} aria-invalid={part === "y" && !!err} className={INPUT}
+              aria-label={`${label}, ${part === "y" ? "years" : "months"}`} />
+            <span className="text-[14px] text-muted">{part === "y" ? "yr" : "mo"}</span>
+          </label>
+        ))}
+      </div>
+      <Err msg={err} />
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="space-y-4">
+      <legend className="mb-3 text-[16px] font-semibold">{title}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
+const grid = "grid gap-5 md:grid-cols-2";
+
+export default function ApplicantForm({ applicant }: { applicant?: Applicant }) {
   const router = useRouter();
   const [step, setStep] = useState(1);
-  const fields = meta.fields;
-  const byName = useMemo(() => Object.fromEntries(fields.map((f) => [f.name, f])), [fields]);
-  const schema = useMemo(() => buildSchema(fields), [fields]);
   const save = useSaveApplicant(applicant?.id);
-
-  const form = useForm<Values>({ resolver: zodResolver(schema) as unknown as Resolver<Values>, defaultValues: defaults(fields, applicant) });
-  const { register, watch, trigger, handleSubmit, formState } = form;
+  const form = useForm<Values>({
+    resolver: zodResolver(schema) as unknown as Resolver<Values>,
+    defaultValues: defaults(applicant),
+  });
+  const { register: reg, watch, trigger, handleSubmit, formState } = form;
   const errors = formState.errors as Record<string, { message?: string } | undefined>;
-  const err = (n: string) => errors[n]?.message;
+  const e = (n: string) => errors[n]?.message;
 
-  const noHistory = watch("no_credit_history") === true;
-  const loan = Number(watch("loan_amount"));
-  const asset = Number(watch("asset_cost"));
-
-  const stepNames = Object.values(meta.steps);
-  const stepFields = (s: number) =>
-    fields
-      .filter((f) => f.step === s && f.type !== "calculated")
-      .flatMap((f) => (f.type === "months" ? [`${f.name}__y`, `${f.name}__m`] : [f.name]));
+  const v = watch();
+  const noHistory = v.no_credit_history === true;
+  const type = LOAN_TYPES[v.loan_type as string];
+  const amount = Number(v.loan_amount) || 0;
+  const newEmi = emi(amount, Number(v.interest_rate) || 0, Number(v.tenure_months) || 0);
+  const existingEmi = noHistory ? 0 : Number(v.pri_emi) || 0;
+  const income = Number(v.monthly_income) || 0;
+  const foir = income ? ((newEmi + existingEmi) / income) * 100 : 0;
 
   const next = async () => {
-    if (await trigger(stepFields(step), { shouldFocus: true })) setStep(step + 1);
+    if (await trigger(STEP_FIELDS[step - 1], { shouldFocus: true })) setStep(step + 1);
   };
-
   const submit = handleSubmit((values) =>
-    save.mutate(toPayload(fields, values), { onSuccess: (a) => router.push(`/applicants/${a.id}`) }),
+    save.mutate(toPayload(values), { onSuccess: (a) => router.push(`/applicants/${a.id}`) }),
   );
-
-  const field = (name: string, extra: Partial<Parameters<typeof Input>[0]> = {}) => {
-    const f = byName[name];
-    const errKey = f.type === "months" ? `${name}__y` : name;
-    return <Input key={name} f={f} register={register} error={err(errKey)} {...extra} />;
-  };
-  const borrowerFields = (prefix: "pri" | "sec") =>
-    fields
-      .filter((f) => f.name.startsWith(`${prefix}_`))
-      .map((f) => field(f.name, { label: f.label.split(": ")[1].replace(/^./, (c) => c.toUpperCase()), disabled: noHistory }));
 
   return (
     <form
       // Enter on steps 1-3 moves to the next step instead of saving.
-      onSubmit={(e) => (step < 4 ? (e.preventDefault(), next()) : submit(e))}
-      noValidate className="rounded-lg border border-border">
+      onSubmit={(ev) => (step < 4 ? (ev.preventDefault(), next()) : submit(ev))}
+      noValidate
+      className="rounded-lg border border-border"
+    >
       <ol className="flex border-b border-border bg-card" aria-label="Form steps">
-        {stepNames.map((name, i) => {
+        {STEPS.map((name, i) => {
           const n = i + 1;
           const state = n < step ? "done" : n === step ? "current" : "todo";
           return (
             <li key={name} aria-current={state === "current" ? "step" : undefined}
               className={`flex flex-1 items-center gap-2 px-3 py-4 text-[15px] sm:px-5 ${state === "current" ? "font-semibold text-primary" : "text-muted"}`}>
-              <span className={`flex size-7 items-center justify-center rounded-full text-[13px] ${
+              <span className={`flex size-7 shrink-0 items-center justify-center rounded-full text-[13px] ${
                 state === "current" ? "bg-primary text-white" : state === "done" ? "bg-approved-bg text-approved" : "border border-border"}`}>
                 {state === "done" ? <Check size={14} aria-hidden /> : n}
               </span>
@@ -243,76 +292,142 @@ export default function ApplicantForm({ meta, applicant }: { meta: Meta; applica
         })}
       </ol>
 
-      <div className="p-4 sm:p-6 lg:p-8">
+      <div className="space-y-8 p-4 sm:p-6 lg:p-8">
         {step === 1 && (
-          <div className="grid gap-5 md:grid-cols-2">
-            <div className="md:col-span-2">{field("name_tag", { label: "Applicant name" })}</div>
-            {field("date_of_birth")}
-            {field("state")}
-            {field("gender")}
-            {field("employment_type")}
-            <div className="md:col-span-2">{field("homemaker", { label: "Homemaker" })}</div>
-          </div>
+          <>
+            <Section title="Applicant">
+              <div className={grid}>
+                <div className="md:col-span-2"><Text name="name_tag" label="Full name" reg={reg} err={e("name_tag")} autoComplete="off" /></div>
+                <Text name="date_of_birth" label="Date of birth" type="date" reg={reg} err={e("date_of_birth")}
+                  max={new Date().toISOString().slice(0, 10)} />
+                <Select name="state" label="State of residence" reg={reg} err={e("state")} options={STATES} />
+                <Select name="gender" label="Gender" reg={reg} err={e("gender")} options={["Woman", "Man", "Other", "Prefer not to say"]} />
+              </div>
+            </Section>
+            <Section title="Work and income">
+              <div className={grid}>
+                <Select name="employment_type" label="Occupation" reg={reg} err={e("employment_type")} options={EMPLOYMENT} />
+                <Text name="employer_or_business" label="Employer or business name" reg={reg} err={e("employer_or_business")}
+                  hint="Optional" />
+                <Text name="years_in_work" label="Years in this work" type="number" min={0} reg={reg} err={e("years_in_work")} />
+                <Text name="monthly_income" label="Monthly take-home income" unit="₹" type="number" min={0} reg={reg}
+                  err={e("monthly_income")} />
+                <div className="md:col-span-2"><Tick name="homemaker" label="Homemaker" reg={reg} /></div>
+              </div>
+            </Section>
+          </>
         )}
 
         {step === 2 && (
-          <div className="grid gap-5 md:grid-cols-2">
-            {field("loan_amount")}
-            {field("asset_cost", { label: "Vehicle price" })}
-            <div className="flex items-baseline justify-between rounded-md bg-card px-4 py-3 md:col-span-2">
-              <span className="text-[15px]">Loan-to-value</span>
-              <span className="tabular text-[20px] font-semibold">
-                {loan > 0 && asset > 0 ? `${ltv(loan, asset).toFixed(1)}%` : "–"}
-              </span>
+          <Section title="Loan requested">
+            <div className={grid}>
+              <Select name="loan_type" label="Loan type" reg={reg} err={e("loan_type")} options={Object.keys(LOAN_TYPES)} />
+              <Text name="loan_purpose" label="What the loan is for" reg={reg} err={e("loan_purpose")} hint="Optional" />
+              <Text name="loan_amount" label="Loan amount" unit="₹" type="number" min={0} reg={reg} err={e("loan_amount")} />
+              {type?.secured && (
+                <Text name="asset_value" label={type.assetLabel!} unit="₹" type="number" min={0} reg={reg} err={e("asset_value")} />
+              )}
+              <Text name="tenure_months" label="Tenure" unit="months" type="number" min={3} max={360} reg={reg}
+                err={e("tenure_months")} />
+              <Text name="interest_rate" label="Interest rate" unit="% a year" type="number" step="0.01" min={5} max={36}
+                reg={reg} err={e("interest_rate")} />
             </div>
-          </div>
+            <dl className="grid gap-4 rounded-md bg-card px-4 py-4 sm:grid-cols-3">
+              <Figure label="Monthly EMI" value={newEmi ? money(Math.round(newEmi)) : "–"} />
+              <Figure label="Loan-to-value"
+                value={!type ? "–" : type.secured ? (Number(v.asset_value) ? `${((amount / Number(v.asset_value)) * 100).toFixed(1)}%` : "–") : "Unsecured"} />
+              <Figure label="EMIs as share of income" value={foir ? `${foir.toFixed(0)}%` : "–"}
+                warn={foir > MAX_FOIR} />
+            </dl>
+          </Section>
         )}
 
         {step === 3 && (
-          <fieldset>
-            <legend className="mb-3 text-[15px]">Documents the applicant has provided</legend>
-            <div className="grid gap-3 md:grid-cols-2">
-              {["aadhaar", "pan", "voter_id", "driving_licence", "passport"].map((n) => field(n))}
-            </div>
-          </fieldset>
+          <>
+            <Section title="Identity and address proof">
+              <div className={grid}>
+                <Tick name="pan" label="PAN card" reg={reg}>
+                  {v.pan && <Text name="pan_number" label="PAN number" reg={reg} err={e("pan_number")} maxLength={10}
+                    className={`${INPUT} uppercase`} placeholder="ABCPE1234F" autoComplete="off" />}
+                </Tick>
+                <Tick name="aadhaar" label="Aadhaar" reg={reg}>
+                  {v.aadhaar && <Text name="aadhaar_last4" label="Last 4 digits" reg={reg} err={e("aadhaar_last4")}
+                    maxLength={4} inputMode="numeric" autoComplete="off" />}
+                </Tick>
+                {ID_DOCS.map((d) => <Tick key={d.name} name={d.name} label={d.label} reg={reg} />)}
+              </div>
+              <Err msg={e("pan")} />
+            </Section>
+            <Section title="Income proof">
+              <div className={grid}>
+                {INCOME_DOCS.map((d) => <Tick key={d.name} name={d.name} label={d.label} reg={reg} />)}
+              </div>
+            </Section>
+          </>
         )}
 
         {step === 4 && (
-          <div className="space-y-8">
-            <div className="grid gap-5 md:grid-cols-2">
-              {field("no_credit_history", { label: "No credit history (never had a loan or card)" })}
-              {field("bureau_score", { disabled: noHistory, hint: "Leave blank if there is no score." })}
-            </div>
-            <fieldset disabled={noHistory}>
-              <legend className="mb-3 text-[16px] font-semibold">As main borrower</legend>
-              <div className="grid gap-5 md:grid-cols-2">{borrowerFields("pri")}</div>
-            </fieldset>
-            <fieldset disabled={noHistory}>
-              <legend className="mb-3 text-[16px] font-semibold">As co-applicant or guarantor</legend>
-              <div className="grid gap-5 md:grid-cols-2">{borrowerFields("sec")}</div>
-            </fieldset>
-            <fieldset disabled={noHistory}>
-              <legend className="mb-3 text-[16px] font-semibold">Recent activity</legend>
-              <div className="grid gap-5 md:grid-cols-2">
-                {["new_loans_6m", "missed_payment_loans_6m", "enquiries", "avg_loan_age_months", "credit_history_months"].map(
-                  (n) => field(n, { disabled: noHistory }),
-                )}
+          <>
+            <div className={grid}>
+              <div>
+                <Tick name="bureau_consent" label="Applicant agrees to a credit bureau check" reg={reg} />
+                <Err msg={e("bureau_consent")} />
               </div>
+              <Tick name="no_credit_history" label="No credit history (never had a loan or credit card)" reg={reg} />
+              <Text name="bureau_score" label="CIBIL score" type="number" min={300} max={900} reg={reg} err={e("bureau_score")}
+                disabled={noHistory} hint="Leave blank if the report shows no score (NH or NA)." />
+            </div>
+            <fieldset disabled={noHistory} className="space-y-8 disabled:opacity-60">
+              <Section title="Loans and cards in the applicant's name">
+                <div className={grid}>
+                  <Text name="pri_total_loans" label="Total accounts" type="number" min={0} reg={reg} err={e("pri_total_loans")} />
+                  <Text name="pri_active_loans" label="Open accounts" type="number" min={0} reg={reg} err={e("pri_active_loans")} />
+                  <Text name="pri_overdue_loans" label="Accounts overdue now" type="number" min={0} reg={reg} err={e("pri_overdue_loans")} />
+                  <Text name="pri_outstanding" label="Current balance across accounts" unit="₹" type="number" min={0} reg={reg} err={e("pri_outstanding")} />
+                  <Text name="pri_sanctioned" label="Total sanctioned amount" unit="₹" type="number" min={0} reg={reg} err={e("pri_sanctioned")} />
+                  <Text name="pri_disbursed" label="Total disbursed amount" unit="₹" type="number" min={0} reg={reg} err={e("pri_disbursed")} />
+                  <Text name="pri_emi" label="EMIs paid each month" unit="₹" type="number" min={0} reg={reg} err={e("pri_emi")} />
+                </div>
+              </Section>
+              <Section title="Loans where the applicant is co-applicant or guarantor">
+                <div className={grid}>
+                  <Text name="sec_total_loans" label="Total accounts" type="number" min={0} reg={reg} err={e("sec_total_loans")} />
+                  <Text name="sec_active_loans" label="Open accounts" type="number" min={0} reg={reg} err={e("sec_active_loans")} />
+                  <Text name="sec_overdue_loans" label="Accounts overdue now" type="number" min={0} reg={reg} err={e("sec_overdue_loans")} />
+                  <Text name="sec_outstanding" label="Current balance" unit="₹" type="number" min={0} reg={reg} err={e("sec_outstanding")} />
+                  <Text name="sec_sanctioned" label="Sanctioned amount" unit="₹" type="number" min={0} reg={reg} err={e("sec_sanctioned")} />
+                  <Text name="sec_disbursed" label="Disbursed amount" unit="₹" type="number" min={0} reg={reg} err={e("sec_disbursed")} />
+                  <Text name="sec_emi" label="Monthly EMI" unit="₹" type="number" min={0} reg={reg} err={e("sec_emi")} />
+                </div>
+              </Section>
+              <Section title="Repayment record">
+                <div className={grid}>
+                  <Text name="missed_payment_loans_6m" label="Accounts with a missed payment, last 6 months" type="number" min={0} reg={reg} err={e("missed_payment_loans_6m")} />
+                  <Text name="late_30_12m" label="Payments 30+ days late, last 12 months" type="number" min={0} reg={reg} err={e("late_30_12m")} />
+                  <Text name="late_90_24m" label="Payments 90+ days late, last 24 months" type="number" min={0} reg={reg} err={e("late_90_24m")} />
+                  <Text name="written_off_settled" label="Accounts written off or settled" type="number" min={0} reg={reg} err={e("written_off_settled")} />
+                </div>
+              </Section>
+              <Section title="Account age and enquiries">
+                <div className={grid}>
+                  <Duration name="credit_history_months" label="Age of oldest account" reg={reg} err={e("credit_history_months__y")} disabled={noHistory} />
+                  <Duration name="avg_loan_age_months" label="Average age of accounts" reg={reg} err={e("avg_loan_age_months__y")} disabled={noHistory} />
+                  <Text name="new_loans_6m" label="Accounts opened, last 6 months" type="number" min={0} reg={reg} err={e("new_loans_6m")} />
+                  <Text name="enquiries" label="Credit enquiries on the report" type="number" min={0} reg={reg} err={e("enquiries")} />
+                </div>
+              </Section>
             </fieldset>
-            <p className="border-t border-border pt-4 text-[14px] text-muted">{meta.step_4_note}</p>
-          </div>
+            <p className="border-t border-border pt-4 text-[14px] text-muted">
+              Copy these from the applicant&apos;s CIBIL report. In a live system they would come from the bureau with the
+              applicant&apos;s consent.
+            </p>
+          </>
         )}
 
-        {save.error && (
-          <div className="mt-6">
-            <ErrorNote>{save.error instanceof ApiError ? save.error.message : "Saving failed. Try again."}</ErrorNote>
-          </div>
-        )}
+        {save.error && <ErrorNote>{save.error instanceof ApiError ? save.error.message : "Saving failed. Try again."}</ErrorNote>}
 
-        <div className="mt-8 flex items-center justify-between border-t border-border pt-6">
-          <Button type="button" variant="secondary" onClick={() => setStep(step - 1)} disabled={step === 1}>
-            Back
-          </Button>
+        <div className="flex items-center justify-between border-t border-border pt-6">
+          <Button type="button" variant="secondary" onClick={() => setStep(step - 1)} disabled={step === 1}>Back</Button>
           <span className="text-[14px] text-muted">Step {step} of 4</span>
           {step < 4 ? (
             <Button key="next" type="button" onClick={next}>Next</Button>
@@ -325,5 +440,14 @@ export default function ApplicantForm({ meta, applicant }: { meta: Meta; applica
         </div>
       </div>
     </form>
+  );
+}
+
+function Figure({ label, value, warn = false }: { label: string; value: string; warn?: boolean }) {
+  return (
+    <div>
+      <dt className="text-[14px] text-muted">{label}</dt>
+      <dd className={`tabular text-[20px] font-semibold ${warn ? "text-declined" : ""}`}>{value}</dd>
+    </div>
   );
 }

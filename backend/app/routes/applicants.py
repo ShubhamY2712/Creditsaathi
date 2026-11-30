@@ -6,23 +6,24 @@ from ..db import get_session
 from ..groups import LABELS, age_on, group_keys
 from ..models import Applicant, now
 from ..schemas import AUDIT_FIELDS, ApplicantIn, ApplicantOut
+from ..application import apply_policy, loan_figures, model_form
 from ..scoring import scorer
 
 router = APIRouter(prefix="/applicants", tags=["applicants"])
 
 
 def _scored_fields(body: ApplicantIn) -> dict:
-    """Score the form and return every column to store."""
+    """Score the application and return every column to store."""
     form = body.model_dump(mode="json")
-    result = scorer.score(form)
-    cs = result["creditsaathi"]
+    result = scorer.score(model_form(form))
+    trad, cs, transfer, _ = apply_policy(form, result)
     return {
         "name_tag": body.name_tag,
         "inputs": {k: v for k, v in form.items() if k not in AUDIT_FIELDS and k != "name_tag"},
         "audit": {k: form[k] for k in AUDIT_FIELDS},
         "cs_pd": cs["pd"], "cs_score": cs["score"], "cs_decision": cs["approved"], "cs_why": cs["why"],
-        "trad_decision": result["traditional"]["approved"], "trad_why": result["traditional"]["why"],
-        "transfer": result["transfer"], "warnings": result["warnings"],
+        "trad_decision": trad["approved"], "trad_why": trad["why"],
+        "transfer": transfer, "warnings": result["warnings"],
         "model_name": result["model_name"], "model_version": result["model_version"],
     }
 
@@ -32,10 +33,11 @@ def to_out(a: Applicant) -> ApplicantOut:
         id=a.id, name_tag=a.name_tag, inputs=a.inputs, audit=a.audit,
         age=age_on(a.audit["date_of_birth"]),
         groups=[LABELS[k] for k in group_keys(a.inputs, a.audit)],
+        loan=loan_figures(a.inputs),
         model_name=a.model_name, model_version=a.model_version,
         traditional={"approved": a.trad_decision, "why": a.trad_why},
         creditsaathi={"pd": a.cs_pd, "score": a.cs_score, "approved": a.cs_decision, "why": a.cs_why},
-        transfer=a.transfer, warnings=a.warnings, created_at=a.created_at, updated_at=a.updated_at,
+        transfer=a.transfer, created_at=a.created_at, updated_at=a.updated_at,
     )
 
 

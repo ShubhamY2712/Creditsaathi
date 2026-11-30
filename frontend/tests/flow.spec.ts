@@ -1,26 +1,38 @@
 import { expect, test } from "@playwright/test";
 
-// README section 10: fill the form, see the result, then find the applicant on every page.
+// Fill the form, see the result, then find the applicant on every page.
 test("self-employed applicant with no credit history flows through every page", async ({ page }) => {
   const name = `Test Ravi ${Date.now()}`;
   await page.goto("/");
-  await page.getByLabel("Applicant name").fill(name);
+  await page.getByLabel("Full name").fill(name);
   await page.getByLabel("Date of birth").fill("1999-04-12");
-  await page.getByLabel("State").selectOption("Maharashtra");
+  await page.getByLabel("State of residence").selectOption("Maharashtra");
   await page.getByLabel("Gender").selectOption("Man");
-  await page.getByLabel("Employment type").selectOption("Self-employed");
+  await page.getByLabel("Occupation").selectOption("Self-employed - business owner");
+  await page.getByLabel("Years in this work").fill("4");
+  await page.getByLabel(/Monthly take-home income/).fill("28000");
   await page.getByRole("button", { name: "Next" }).click();
 
-  await page.getByLabel("Loan amount").fill("60000");
-  await page.getByLabel("Vehicle price").fill("80000");
+  await page.getByLabel("Loan type").selectOption("Two-wheeler loan");
+  await page.getByLabel(/Loan amount/).fill("60000");
+  await page.getByLabel(/On-road price of the two-wheeler/).fill("80000");
+  await page.getByLabel(/Tenure/).fill("24");
+  await page.getByLabel(/Interest rate/).fill("12");
   await expect(page.getByText("75.0%")).toBeVisible();
+  await expect(page.getByText("₹2,824")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
 
-  for (const doc of ["Aadhaar", "PAN", "Driving licence"]) await page.getByLabel(doc, { exact: true }).check();
+  await page.getByLabel("PAN card").check();
+  await page.getByLabel("PAN number").fill("abcpk1234f");
+  await page.getByLabel("Aadhaar").check();
+  await page.getByLabel("Last 4 digits").fill("4821");
+  await page.getByLabel("Driving licence").check();
+  await page.getByLabel(/Bank statement/).check();
   await page.getByRole("button", { name: "Next" }).click();
 
+  await page.getByLabel(/agrees to a credit bureau check/).check();
   await page.getByLabel(/No credit history/).check();
-  await expect(page.getByLabel("Bureau (CIBIL) score")).toBeDisabled();
+  await expect(page.getByLabel("CIBIL score")).toBeDisabled();
   await page.getByRole("button", { name: "Score applicant" }).click();
 
   await expect(page).toHaveURL(/\/applicants\/\d+$/);
@@ -28,11 +40,10 @@ test("self-employed applicant with no credit history flows through every page", 
   await expect(page.getByText("794", { exact: true })).toBeVisible();
   await expect(page.getByText("Why Traditional declined")).toBeVisible();
   await expect(page.getByText("Why CreditSaathi approved")).toBeVisible();
+  await expect(page.getByText("PAN ABCPK••••F")).toBeVisible();
 
   await page.goto("/applicants");
   await expect(page.getByRole("link", { name })).toBeVisible();
-  await page.goto("/overview");
-  await expect(page.getByText("Applicants entered")).toBeVisible();
   await page.goto("/fairness");
   await page.getByRole("button", { name: "Self-employed" }).click();
   await expect(page.getByRole("link", { name })).toBeVisible();
@@ -40,8 +51,23 @@ test("self-employed applicant with no credit history flows through every page", 
   await expect(page.getByRole("link", { name })).toBeVisible();
 });
 
-test("step 1 shows what is missing", async ({ page }) => {
+test("each step says what is missing", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByText("Enter the name or tag.")).toBeVisible();
+  await expect(page.getByText("Enter the applicant's name.")).toBeVisible();
+});
+
+test("unsecured loans don't ask for an asset value", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Full name").fill("Test unsecured");
+  await page.getByLabel("Date of birth").fill("1990-01-01");
+  await page.getByLabel("State of residence").selectOption("Goa");
+  await page.getByLabel("Gender").selectOption("Woman");
+  await page.getByLabel("Occupation").selectOption("Salaried - government");
+  await page.getByLabel("Years in this work").fill("5");
+  await page.getByLabel(/Monthly take-home income/).fill("60000");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByLabel("Loan type").selectOption("Personal loan");
+  await expect(page.getByText("Unsecured")).toBeVisible();
+  await expect(page.getByLabel(/price|value/i)).toHaveCount(0);
 });

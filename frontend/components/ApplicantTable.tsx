@@ -39,7 +39,7 @@ export default function ApplicantTable({ rows }: { rows: Applicant[] }) {
           <thead className="bg-card text-[14px] text-muted">
             <tr>
               <th className="px-4 py-3 font-medium">Applicant</th>
-              <th className="px-4 py-3 text-right font-medium">Loan</th>
+              <th className="px-4 py-3 font-medium">Loan</th>
               <th className="px-4 py-3 font-medium">Traditional</th>
               <th className="px-4 py-3 font-medium">CreditSaathi</th>
               <th className="px-4 py-3 font-medium"><span className="sr-only">Actions</span></th>
@@ -54,7 +54,10 @@ export default function ApplicantTable({ rows }: { rows: Applicant[] }) {
                   </Link>
                   <GroupTags groups={a.groups} />
                 </td>
-                <td className="tabular px-4 py-3 text-right">{money(a.inputs.loan_amount as number)}</td>
+                <td className="px-4 py-3">
+                  <span className="tabular block">{money(a.inputs.loan_amount as number)}</span>
+                  <span className="text-[13px] text-muted">{String(a.inputs.loan_type)}</span>
+                </td>
                 <td className="px-4 py-3"><DecisionBadge approved={a.traditional.approved} size="sm" /></td>
                 <td className="px-4 py-3">
                   <span className="flex items-center gap-2">

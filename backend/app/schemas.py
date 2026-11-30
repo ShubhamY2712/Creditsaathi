@@ -1,58 +1,82 @@
-"""Request and response models. Limits come from ml/artifacts/features.json."""
+"""Request and response models for a loan application."""
+import re
 from datetime import date, datetime
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .scoring import FIELD_LIMITS
+from .application import EMPLOYMENT, LOAN_TYPES
 
 AUDIT_FIELDS = ("date_of_birth", "state", "gender", "homemaker")
+PAN_RE = re.compile(r"^[A-Z]{3}[ABCFGHLJPTK][A-Z]\d{4}[A-Z]$")  # 4th letter = holder type (P = person)
 
+LoanType = Literal[tuple(LOAN_TYPES)]  # type: ignore[valid-type]
+Employment = Literal[tuple(EMPLOYMENT)]  # type: ignore[valid-type]
 
-def _lim(name):
-    lo, hi = FIELD_LIMITS[name]
-    return Field(ge=lo, le=hi)
+Count = Field(default=0, ge=0, le=100)
+Money = Field(default=0, ge=0, le=100_000_000)
 
 
 class ApplicantIn(BaseModel):
-    # Step 1 (date of birth, state, gender, homemaker: fairness audit only)
+    # Step 1: applicant and income (date of birth, state, gender, homemaker: fairness audit only)
     name_tag: str = Field(min_length=1, max_length=80)
     date_of_birth: date
     state: str
     gender: Literal["Woman", "Man", "Other", "Prefer not to say"]
     homemaker: bool = False
-    employment_type: Literal["Salaried", "Self-employed", "Not stated"]
-    # Step 2 (LTV is calculated here, never sent)
-    loan_amount: float = _lim("loan_amount")
-    asset_cost: float = _lim("asset_cost")
-    # Step 3
-    aadhaar: bool
+    employment_type: Employment
+    employer_or_business: str = Field(default="", max_length=120)
+    years_in_work: int = Field(ge=0, le=60)
+    monthly_income: float = Field(gt=0, le=10_000_000)
+
+    # Step 2: loan
+    loan_type: LoanType
+    loan_purpose: str = Field(default="", max_length=160)
+    loan_amount: float = Field(ge=5_000, le=50_000_000)
+    asset_value: Optional[float] = Field(default=None, gt=0, le=200_000_000)
+    tenure_months: int = Field(ge=3, le=360)
+    interest_rate: float = Field(ge=5, le=36)
+
+    # Step 3: KYC and income documents
     pan: bool
-    voter_id: bool
-    driving_licence: bool
-    passport: bool
-    # Step 4
+    pan_number: str = ""
+    aadhaar: bool
+    aadhaar_last4: str = ""
+    voter_id: bool = False
+    driving_licence: bool = False
+    passport: bool = False
+    salary_slips: bool = False
+    form_16: bool = False
+    itr: bool = False
+    bank_statement: bool = False
+    gst_or_udyam: bool = False
+
+    # Step 4: credit report
+    bureau_consent: bool
     no_credit_history: bool = False
-    bureau_score: Optional[int] = _lim("bureau_score")
-    pri_total_loans: int = _lim("pri_total_loans")
-    pri_active_loans: int = _lim("pri_active_loans")
-    pri_overdue_loans: int = _lim("pri_overdue_loans")
-    pri_outstanding: float = _lim("pri_outstanding")
-    pri_sanctioned: float = _lim("pri_sanctioned")
-    pri_disbursed: float = _lim("pri_disbursed")
-    pri_emi: float = _lim("pri_emi")
-    sec_total_loans: int = _lim("sec_total_loans")
-    sec_active_loans: int = _lim("sec_active_loans")
-    sec_overdue_loans: int = _lim("sec_overdue_loans")
-    sec_outstanding: float = _lim("sec_outstanding")
-    sec_sanctioned: float = _lim("sec_sanctioned")
-    sec_disbursed: float = _lim("sec_disbursed")
-    sec_emi: float = _lim("sec_emi")
-    new_loans_6m: int = _lim("new_loans_6m")
-    missed_payment_loans_6m: int = _lim("missed_payment_loans_6m")
-    avg_loan_age_months: int = _lim("avg_loan_age_months")
-    credit_history_months: int = _lim("credit_history_months")
-    enquiries: int = _lim("enquiries")
+    bureau_score: Optional[int] = Field(default=None, ge=300, le=900)
+    pri_total_loans: int = Count
+    pri_active_loans: int = Count
+    pri_overdue_loans: int = Count
+    pri_outstanding: float = Money
+    pri_sanctioned: float = Money
+    pri_disbursed: float = Money
+    pri_emi: float = Money
+    sec_total_loans: int = Count
+    sec_active_loans: int = Count
+    sec_overdue_loans: int = Count
+    sec_outstanding: float = Money
+    sec_sanctioned: float = Money
+    sec_disbursed: float = Money
+    sec_emi: float = Money
+    new_loans_6m: int = Count
+    missed_payment_loans_6m: int = Count
+    late_30_12m: int = Count
+    late_90_24m: int = Count
+    written_off_settled: int = Count
+    avg_loan_age_months: int = Field(default=0, ge=0, le=600)
+    credit_history_months: int = Field(default=0, ge=0, le=900)
+    enquiries: int = Count
 
     @field_validator("name_tag", "state")
     @classmethod
@@ -62,18 +86,54 @@ class ApplicantIn(BaseModel):
             raise ValueError("cannot be empty")
         return v
 
-    @model_validator(mode="after")
-    def _loan_within_price(self):
-        if self.loan_amount > self.asset_cost:
-            raise ValueError("The loan can't be more than the vehicle cost")
-        return self
+    @field_validator("pan_number")
+    @classmethod
+    def _pan(cls, v):
+        return v.strip().upper()
 
     @field_validator("date_of_birth")
     @classmethod
-    def _past(cls, v):
-        if v >= date.today():
-            raise ValueError("must be in the past")
+    def _adult(cls, v):
+        age = (date.today() - v).days / 365.25
+        if not 18 <= age <= 100:
+            raise ValueError("the applicant must be between 18 and 100 years old")
         return v
+
+    @model_validator(mode="after")
+    def _checks(self):
+        if self.pan and not PAN_RE.match(self.pan_number):
+            raise ValueError("PAN number must look like ABCPE1234F")
+        if not self.pan:
+            self.pan_number = ""
+        if self.aadhaar and not re.fullmatch(r"\d{4}", self.aadhaar_last4.strip()):
+            raise ValueError("Enter the last 4 digits of the Aadhaar number")
+        if not self.aadhaar:
+            self.aadhaar_last4 = ""
+        if not self.bureau_consent:
+            raise ValueError("The applicant must agree to a credit bureau check")
+        secured = LOAN_TYPES[self.loan_type][0]
+        if secured:
+            if not self.asset_value:
+                raise ValueError(f"Enter the {LOAN_TYPES[self.loan_type][1].lower()}")
+            if self.loan_amount > self.asset_value:
+                raise ValueError("The loan can't be more than the value of what it is secured on")
+        else:
+            self.asset_value = None
+        if self.no_credit_history:
+            self.bureau_score = None
+            for name in type(self).model_fields:
+                if name.startswith(("pri_", "sec_")) or name in (
+                        "new_loans_6m", "missed_payment_loans_6m", "late_30_12m", "late_90_24m",
+                        "written_off_settled", "avg_loan_age_months", "credit_history_months", "enquiries"):
+                    setattr(self, name, 0)
+        elif self.pri_active_loans > self.pri_total_loans or self.sec_active_loans > self.sec_total_loans:
+            raise ValueError("Open accounts can't be more than total accounts")
+        return self
+
+
+class TraditionalOut(BaseModel):
+    approved: bool
+    why: str
 
 
 class ScoreOut(BaseModel):
@@ -83,11 +143,6 @@ class ScoreOut(BaseModel):
     why: dict
 
 
-class TraditionalOut(BaseModel):
-    approved: bool
-    why: str
-
-
 class ApplicantOut(BaseModel):
     id: int
     name_tag: str
@@ -95,11 +150,11 @@ class ApplicantOut(BaseModel):
     audit: dict
     age: int
     groups: list[str]
+    loan: dict  # emi, total_emi, foir, ltv, secured
     model_name: str
     model_version: str
     traditional: TraditionalOut
     creditsaathi: ScoreOut
     transfer: Optional[dict]
-    warnings: list
     created_at: datetime
     updated_at: datetime

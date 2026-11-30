@@ -9,18 +9,6 @@ export type ApplicantInput = components["schemas"]["ApplicantIn"];
 export type Why = { summary: string; raised_score: string[]; lowered_score: string[]; text: string };
 export type ModelResult = { pd?: number; score: number; approved: boolean; why: Why };
 
-export type Field = {
-  name: string;
-  label: string;
-  step: number;
-  type: "text" | "date" | "select" | "boolean" | "money" | "calculated" | "switch" | "integer" | "months";
-  unit: string | null;
-  min: number | null;
-  max: number | null;
-  options?: string[];
-};
-export type Meta = { model_name: string; steps: Record<string, string>; step_4_note: string; fields: Field[] };
-
 export type Overview = {
   total: number;
   approved: { traditional: number; creditsaathi: number };
@@ -79,9 +67,6 @@ export const useHealth = () =>
     queryFn: () => call<{ status: string; model_name: string; model_version: string }>("/health"),
   });
 
-export const useMeta = () =>
-  useQuery({ queryKey: ["meta"], queryFn: () => call<Meta>("/meta/fields"), staleTime: Infinity });
-
 export const useApplicants = (search = "") =>
   useQuery({
     queryKey: ["applicants", search],
@@ -100,7 +85,7 @@ export const useTransfer = () => useQuery({ queryKey: ["transfer"], queryFn: () 
 
 function useRefreshAll() {
   const qc = useQueryClient();
-  return () => qc.invalidateQueries({ predicate: (q) => !["meta", "health"].includes(q.queryKey[0] as string) });
+  return () => qc.invalidateQueries({ predicate: (q) => !["health"].includes(q.queryKey[0] as string) });
 }
 
 export function useSaveApplicant(id?: number) {

@@ -119,45 +119,22 @@ creditsaathi/
 
 ## 5. What we ask the applicant (the form)
 
-The form has **4 steps**. Field names, labels, units, limits and help text come from **`GET /meta/fields`** (served from `ml/artifacts/features.json`). The frontend must build the form from that list, not hardcode it.
+**As built (30 Nov 2026).** The form now reads like a real loan application. Field names and checks live in `backend/app/schemas.py` (API) and `frontend/components/ApplicantForm.tsx` (form); loan types, occupations and documents are listed in `backend/app/application.py` and mirrored in `frontend/lib/application.ts`. `GET /meta/fields` still returns `ml/artifacts/features.json`, the model's own inputs.
 
-**Step 1 — Applicant**
+**Step 1 — Applicant and income:** full name, date of birth, state, gender, homemaker (these four are fairness-audit only), occupation (9 options, mapped to the model's Salaried / Self-employed / Not stated), employer or business name, years in this work, monthly take-home income.
 
-| Field | Name in API | Type | Used by |
-|---|---|---|---|
-| Name or tag | `name_tag` | text | Saved list only |
-| Date of birth | `date_of_birth` | date (YYYY-MM-DD); show calculated age | Fairness audit only |
-| State | `state` | select (Indian states and UTs) | Fairness audit only |
-| Gender | `gender` | Woman / Man / Other / Prefer not to say | Fairness audit only |
-| Homemaker | `homemaker` | yes / no | Fairness audit only |
-| Employment type | `employment_type` | Salaried / Self-employed / Not stated | Model + Traditional rule |
+**Step 2 — Loan:** loan type (two-wheeler, car, used vehicle, home, loan against property, gold, consumer durable, personal, education, business), what it is for, amount, tenure in months, interest rate. Secured types also ask the value of what the loan is secured on (on-road price, market value of the home, value of the gold, …). The form shows the EMI, loan-to-value and EMIs as a share of income as you type.
 
-**Step 2 — Loan**
+**Step 3 — Documents:** identity and address proof (PAN with its number, Aadhaar with its last 4 digits only, voter ID, driving licence, passport) and income proof (salary slips, Form 16, ITR, bank statement, GST or Udyam registration).
 
-| Field | Name | Type | Notes |
-|---|---|---|---|
-| Loan amount | `loan_amount` | ₹ | Typical range ₹26,529–₹95,391 |
-| Asset (vehicle) cost | `asset_cost` | ₹ | Typical range ₹47,100–₹1,56,016 |
-| Loan-to-value | `ltv` | % (calculated, read-only) | `loan_amount / asset_cost × 100`. Show it, but don't send it; the backend calculates it again |
+**Step 4 — Credit report** (typed from the applicant's CIBIL report): consent to a bureau check, no-credit-history switch, CIBIL score; accounts in the applicant's name and as co-applicant or guarantor (total, open, overdue now, current balance, sanctioned, disbursed, EMI); repayment record (missed payments in 6 months, 30+ days late in 12 months, 90+ days late in 24 months, written off or settled); oldest and average account age; accounts opened in 6 months; enquiries.
 
-**Step 3 — KYC documents** (Yes/No each): `aadhaar`, `pan`, `voter_id`, `driving_licence`, `passport`. PAN is also used by the Traditional rule.
+**How the model sees it.** The model learned from two-wheeler loans and needs an asset value. Secured loans pass the value of their security; unsecured loans have none, so they count as 100% loan-to-value. The model's "why" notes are reworded to name the real asset ("home value of …") or say "no collateral against the loan".
 
-**Step 4 — Credit history** (typed from the applicant's own CIBIL report)
-
-| Field | Name | Type |
-|---|---|---|
-| No credit history (switch) | `no_credit_history` | yes/no — if yes, set every field below to 0 and disable them |
-| Bureau (CIBIL) score or "No score" | `bureau_score` | 300–900 or `null` — **Traditional rule only** |
-| As main borrower: total loans, active loans, overdue loans | `pri_total_loans`, `pri_active_loans`, `pri_overdue_loans` | counts |
-| As main borrower: outstanding balance, sanctioned amount, disbursed amount, monthly EMI | `pri_outstanding`, `pri_sanctioned`, `pri_disbursed`, `pri_emi` | ₹ |
-| As co-applicant or guarantor: the same seven fields | `sec_total_loans`, `sec_active_loans`, `sec_overdue_loans`, `sec_outstanding`, `sec_sanctioned`, `sec_disbursed`, `sec_emi` | counts / ₹ |
-| New loans in last 6 months | `new_loans_6m` | count |
-| Loans with missed payments in last 6 months | `missed_payment_loans_6m` | count |
-| Average age of loans | `avg_loan_age_months` | enter years + months, send total months |
-| Length of credit history | `credit_history_months` | enter years + months, send total months |
-| Credit enquiries | `enquiries` | count |
-
-Show this note under step 4: *"In production these values come from a credit bureau API using PAN and consent. Here they are entered from the applicant's own credit report."*
+**Lending checks on top of the score** (`apply_policy` in `backend/app/application.py`):
+- Both systems decline if all EMIs would take more than 50% of take-home income, or if any account was written off or settled.
+- Traditional also needs income proof, no payment 90+ days late in 24 months and at most one 30+ days late in 12 months, on top of the CIBIL 700 rule.
+- CreditSaathi's shown score is always the model's; when a check declines an applicant above the approval line, the "why" note says which check.
 
 ## 6. Backend guide
 

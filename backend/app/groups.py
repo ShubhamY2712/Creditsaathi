@@ -1,6 +1,8 @@
 """Age and fairness-group logic. Audit only: the model never sees any of this."""
 from datetime import date
 
+from .application import EMPLOYMENT
+
 GROUPS = [  # key, label (order = order on the Fairness page)
     ("under_30", "Under 30"),
     ("age_30_plus", "30 and above"),
@@ -16,7 +18,7 @@ GROUPS = [  # key, label (order = order on the Fairness page)
 ]
 LABELS = dict(GROUPS)
 OPTIONAL = {"gender_other", "gender_not_said"}  # shown only when someone is in them
-EMPLOYMENT = {"Salaried": "salaried", "Self-employed": "self_employed", "Not stated": "employment_not_stated"}
+EMPLOYMENT_GROUP = {"Salaried": "salaried", "Self-employed": "self_employed", "Not stated": "employment_not_stated"}
 GENDER = {"Woman": "women", "Man": "men", "Other": "gender_other", "Prefer not to say": "gender_not_said"}
 
 
@@ -28,7 +30,7 @@ def age_on(dob, today=None):
 
 def group_keys(inputs, audit, today=None):
     keys = ["under_30" if age_on(audit["date_of_birth"], today) < 30 else "age_30_plus",
-            EMPLOYMENT[inputs["employment_type"]]]
+            EMPLOYMENT_GROUP[EMPLOYMENT.get(inputs["employment_type"], inputs["employment_type"])]]
     if inputs.get("no_credit_history"):
         keys.append("no_credit_history")
     keys.append(GENDER[audit["gender"]])

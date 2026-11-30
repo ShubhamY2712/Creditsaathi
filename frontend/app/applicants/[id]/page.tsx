@@ -6,8 +6,9 @@ import { use } from "react";
 import DecisionCard from "@/components/DecisionCard";
 import WhyNote from "@/components/WhyNote";
 import { ButtonLink, QueryState } from "@/components/ui";
-import { type ModelResult, type Why, useApplicant } from "@/lib/api";
-import { date, ltv, money } from "@/lib/format";
+import { type Applicant, type ModelResult, type Why, useApplicant } from "@/lib/api";
+import { INCOME_DOCS, maskPan } from "@/lib/application";
+import { date, money } from "@/lib/format";
 
 export default function ApplicantPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number(use(params).id);
@@ -25,10 +26,10 @@ export default function ApplicantPage({ params }: { params: Promise<{ id: string
             <div>
               <h1 className="text-[28px] font-semibold leading-tight">{a.name_tag}</h1>
               <p className="mt-1 text-muted">
-                {a.age} years, {a.inputs.employment_type === "Not stated" ? "employment not stated" : String(a.inputs.employment_type).toLowerCase()}.{" "}
+                {a.age} years, {String(a.inputs.employment_type).toLowerCase()}.{" "}
                 <span className="tabular">
-                  {money(a.inputs.loan_amount as number)} loan on a {money(a.inputs.asset_cost as number)} vehicle (
-                  {ltv(a.inputs.loan_amount as number, a.inputs.asset_cost as number).toFixed(1)}% LTV)
+                  {String(a.inputs.loan_type)} of {money(a.inputs.loan_amount as number)} for{" "}
+                  {a.inputs.tenure_months as number} months.
                 </span>
               </p>
             </div>
@@ -45,6 +46,8 @@ export default function ApplicantPage({ params }: { params: Promise<{ id: string
               <WhyNote system="CreditSaathi" approved={a.creditsaathi.approved} why={a.creditsaathi.why as Why} />
             </DecisionCard>
           </div>
+
+          <Details a={a} />
 
           {a.transfer && <TransferDetail transfer={a.transfer as { se_only: ModelResult; with_transfer: ModelResult }} />}
 
@@ -73,6 +76,43 @@ function TransferDetail({ transfer }: { transfer: { se_only: ModelResult; with_t
           <WhyNote system="this model" approved={transfer.with_transfer.approved} why={transfer.with_transfer.why} />
         </DecisionCard>
       </div>
+    </section>
+  );
+}
+
+function Details({ a }: { a: Applicant }) {
+  const i = a.inputs as Record<string, unknown>;
+  const loan = a.loan as { emi: number; total_emi: number; foir: number; ltv: number | null; secured: boolean };
+  const ids = [
+    i.pan && `PAN ${maskPan(String(i.pan_number))}`,
+    i.aadhaar && `Aadhaar ending ${i.aadhaar_last4}`,
+    i.voter_id && "Voter ID",
+    i.driving_licence && "Driving licence",
+    i.passport && "Passport",
+  ].filter(Boolean);
+  const income = INCOME_DOCS.filter((d) => i[d.name]).map((d) => d.label);
+  const rows: [string, React.ReactNode][] = [
+    ["Loan", `${i.loan_type}${i.loan_purpose ? `: ${i.loan_purpose}` : ""}`],
+    ["Amount and terms", `${money(i.loan_amount as number)} for ${i.tenure_months} months at ${i.interest_rate}% a year`],
+    ["Monthly EMI", `${money(loan.emi)} (all EMIs ${money(loan.total_emi)}, ${loan.foir.toFixed(0)}% of income)`],
+    ["Secured on", loan.secured ? `${money(i.asset_value as number)} (${loan.ltv?.toFixed(1)}% loan-to-value)` : "Nothing (unsecured)"],
+    ["Work", `${i.employment_type}${i.employer_or_business ? `, ${i.employer_or_business}` : ""}, ${i.years_in_work} years`],
+    ["Monthly take-home income", money(i.monthly_income as number)],
+    ["Identity and address proof", ids.join(", ") || "None"],
+    ["Income proof", income.join(", ") || "None"],
+    ["Credit report", i.no_credit_history ? "No credit history" : `CIBIL score ${i.bureau_score ?? "not available"}`],
+  ];
+  return (
+    <section className="mt-10">
+      <h2 className="text-[20px] font-semibold">Application</h2>
+      <dl className="mt-4 divide-y divide-border rounded-lg border border-border">
+        {rows.map(([k, v]) => (
+          <div key={k} className="grid gap-1 px-5 py-3 sm:grid-cols-[220px_1fr]">
+            <dt className="text-[15px] text-muted">{k}</dt>
+            <dd className="tabular text-[15px]">{v}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }

@@ -155,65 +155,206 @@ export interface components {
              * Employment Type
              * @enum {string}
              */
-            employment_type: "Salaried" | "Self-employed" | "Not stated";
+            employment_type: "Salaried - private company" | "Salaried - government" | "Self-employed - business owner" | "Self-employed - professional" | "Farmer" | "Gig or daily-wage worker" | "Homemaker" | "Retired" | "Student";
+            /**
+             * Employer Or Business
+             * @default
+             */
+            employer_or_business: string;
+            /** Years In Work */
+            years_in_work: number;
+            /** Monthly Income */
+            monthly_income: number;
+            /**
+             * Loan Type
+             * @enum {string}
+             */
+            loan_type: "Two-wheeler loan" | "Car loan" | "Used vehicle loan" | "Home loan" | "Loan against property" | "Gold loan" | "Consumer durable loan" | "Personal loan" | "Education loan" | "Business loan";
+            /**
+             * Loan Purpose
+             * @default
+             */
+            loan_purpose: string;
             /** Loan Amount */
             loan_amount: number;
-            /** Asset Cost */
-            asset_cost: number;
-            /** Aadhaar */
-            aadhaar: boolean;
+            /** Asset Value */
+            asset_value?: number | null;
+            /** Tenure Months */
+            tenure_months: number;
+            /** Interest Rate */
+            interest_rate: number;
             /** Pan */
             pan: boolean;
-            /** Voter Id */
+            /**
+             * Pan Number
+             * @default
+             */
+            pan_number: string;
+            /** Aadhaar */
+            aadhaar: boolean;
+            /**
+             * Aadhaar Last4
+             * @default
+             */
+            aadhaar_last4: string;
+            /**
+             * Voter Id
+             * @default false
+             */
             voter_id: boolean;
-            /** Driving Licence */
+            /**
+             * Driving Licence
+             * @default false
+             */
             driving_licence: boolean;
-            /** Passport */
+            /**
+             * Passport
+             * @default false
+             */
             passport: boolean;
+            /**
+             * Salary Slips
+             * @default false
+             */
+            salary_slips: boolean;
+            /**
+             * Form 16
+             * @default false
+             */
+            form_16: boolean;
+            /**
+             * Itr
+             * @default false
+             */
+            itr: boolean;
+            /**
+             * Bank Statement
+             * @default false
+             */
+            bank_statement: boolean;
+            /**
+             * Gst Or Udyam
+             * @default false
+             */
+            gst_or_udyam: boolean;
+            /** Bureau Consent */
+            bureau_consent: boolean;
             /**
              * No Credit History
              * @default false
              */
             no_credit_history: boolean;
             /** Bureau Score */
-            bureau_score: number | null;
-            /** Pri Total Loans */
+            bureau_score?: number | null;
+            /**
+             * Pri Total Loans
+             * @default 0
+             */
             pri_total_loans: number;
-            /** Pri Active Loans */
+            /**
+             * Pri Active Loans
+             * @default 0
+             */
             pri_active_loans: number;
-            /** Pri Overdue Loans */
+            /**
+             * Pri Overdue Loans
+             * @default 0
+             */
             pri_overdue_loans: number;
-            /** Pri Outstanding */
+            /**
+             * Pri Outstanding
+             * @default 0
+             */
             pri_outstanding: number;
-            /** Pri Sanctioned */
+            /**
+             * Pri Sanctioned
+             * @default 0
+             */
             pri_sanctioned: number;
-            /** Pri Disbursed */
+            /**
+             * Pri Disbursed
+             * @default 0
+             */
             pri_disbursed: number;
-            /** Pri Emi */
+            /**
+             * Pri Emi
+             * @default 0
+             */
             pri_emi: number;
-            /** Sec Total Loans */
+            /**
+             * Sec Total Loans
+             * @default 0
+             */
             sec_total_loans: number;
-            /** Sec Active Loans */
+            /**
+             * Sec Active Loans
+             * @default 0
+             */
             sec_active_loans: number;
-            /** Sec Overdue Loans */
+            /**
+             * Sec Overdue Loans
+             * @default 0
+             */
             sec_overdue_loans: number;
-            /** Sec Outstanding */
+            /**
+             * Sec Outstanding
+             * @default 0
+             */
             sec_outstanding: number;
-            /** Sec Sanctioned */
+            /**
+             * Sec Sanctioned
+             * @default 0
+             */
             sec_sanctioned: number;
-            /** Sec Disbursed */
+            /**
+             * Sec Disbursed
+             * @default 0
+             */
             sec_disbursed: number;
-            /** Sec Emi */
+            /**
+             * Sec Emi
+             * @default 0
+             */
             sec_emi: number;
-            /** New Loans 6M */
+            /**
+             * New Loans 6M
+             * @default 0
+             */
             new_loans_6m: number;
-            /** Missed Payment Loans 6M */
+            /**
+             * Missed Payment Loans 6M
+             * @default 0
+             */
             missed_payment_loans_6m: number;
-            /** Avg Loan Age Months */
+            /**
+             * Late 30 12M
+             * @default 0
+             */
+            late_30_12m: number;
+            /**
+             * Late 90 24M
+             * @default 0
+             */
+            late_90_24m: number;
+            /**
+             * Written Off Settled
+             * @default 0
+             */
+            written_off_settled: number;
+            /**
+             * Avg Loan Age Months
+             * @default 0
+             */
             avg_loan_age_months: number;
-            /** Credit History Months */
+            /**
+             * Credit History Months
+             * @default 0
+             */
             credit_history_months: number;
-            /** Enquiries */
+            /**
+             * Enquiries
+             * @default 0
+             */
             enquiries: number;
         };
         /** ApplicantOut */
@@ -234,6 +375,10 @@ export interface components {
             age: number;
             /** Groups */
             groups: string[];
+            /** Loan */
+            loan: {
+                [key: string]: unknown;
+            };
             /** Model Name */
             model_name: string;
             /** Model Version */
@@ -244,8 +389,6 @@ export interface components {
             transfer: {
                 [key: string]: unknown;
             } | null;
-            /** Warnings */
-            warnings: unknown[];
             /**
              * Created At
              * Format: date-time
