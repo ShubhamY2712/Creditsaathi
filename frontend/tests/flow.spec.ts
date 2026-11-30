@@ -20,9 +20,10 @@ test("self-employed applicant with no credit history flows through every page", 
   await page.getByLabel(/Loan amount/).fill("60000");
   await page.getByLabel(/On-road price of the two-wheeler/).fill("80000");
   await page.getByLabel(/Tenure/).fill("24");
-  await page.getByLabel(/Interest rate/).fill("12");
   await expect(page.getByText("75.0%")).toBeVisible();
-  await expect(page.getByText("₹2,824")).toBeVisible();
+  // No CIBIL score yet: priced at the middle of the two-wheeler range, EMI follows
+  await expect(page.getByText("16.75% a year")).toBeVisible();
+  await expect(page.getByText("₹2,959")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
 
   await page.getByLabel("PAN card").check();
@@ -60,9 +61,9 @@ test("each step says what is missing", async ({ page }) => {
   await expect(page.getByText("Enter the applicant's name.")).toBeVisible();
 });
 
-test("unsecured loans don't ask for an asset value", async ({ page }) => {
+test("personal loans need security, within the lender's limits", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Full name").fill("Test unsecured");
+  await page.getByLabel("Full name").fill("Test secured");
   await page.getByLabel("Date of birth").fill("1990-01-01");
   await page.getByLabel("State of residence").selectOption("Goa");
   await page.getByLabel("City type").selectOption("Tier 1");
@@ -74,8 +75,15 @@ test("unsecured loans don't ask for an asset value", async ({ page }) => {
   await page.getByLabel(/Monthly take-home income/).fill("60000");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("Loan type").selectOption("Personal loan");
-  await expect(page.getByText("Unsecured")).toBeVisible();
-  await expect(page.getByLabel(/price|value/i)).toHaveCount(0);
+  await expect(page.getByLabel("Security for the loan")).toHaveValue("fd");
+  await page.getByLabel("Loan amount").fill("100000");
+  await page.getByLabel(/Value of the fixed deposit/).fill("100000");
+  await page.getByLabel(/Tenure/).fill("24");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText(/Lenders give at most 90% of the value of the fixed deposit/)).toBeVisible();
+
+  await page.getByLabel("Loan type").selectOption("Home loan");
+  await expect(page.getByText(/limited by the applicant's age/)).toBeVisible();
 });
 
 test("students must add a co-applicant, whose income counts", async ({ page }) => {

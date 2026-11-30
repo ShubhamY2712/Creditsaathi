@@ -221,12 +221,15 @@ export interface components {
             loan_purpose: string;
             /** Loan Amount */
             loan_amount: number;
+            /**
+             * Collateral Type
+             * @default none
+             */
+            collateral_type: string;
             /** Asset Value */
             asset_value?: number | null;
             /** Tenure Months */
             tenure_months: number;
-            /** Interest Rate */
-            interest_rate: number;
             /** Pan */
             pan: boolean;
             /**

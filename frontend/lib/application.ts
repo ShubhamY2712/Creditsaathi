@@ -1,29 +1,84 @@
 // Mirrors backend/app/application.py. Keep the two in step.
 
-export const LOAN_TYPES: Record<string, { secured: boolean; assetLabel?: string }> = {
-  "Two-wheeler loan": { secured: true, assetLabel: "On-road price of the two-wheeler" },
-  "Car loan": { secured: true, assetLabel: "On-road price of the car" },
-  "Used vehicle loan": { secured: true, assetLabel: "Valuation of the vehicle" },
-  "Home loan": { secured: true, assetLabel: "Market value of the home" },
-  "Loan against property": { secured: true, assetLabel: "Market value of the property" },
-  "Gold loan": { secured: true, assetLabel: "Value of the gold pledged" },
-  "Consumer durable loan": { secured: true, assetLabel: "Price of the product" },
-  "Personal loan": { secured: false },
-  "Education loan": { secured: false },
-  "Business loan": { secured: false },
+// Collateral a lender takes: label, label for its value, max loan-to-value (%), and rate range (% a year).
+type Collateral = { label: string; valueLabel?: string; ltv?: number | ((amount: number) => number); rate?: [number, number] };
+const ltvGold = (amt: number) => (amt <= 250_000 ? 85 : amt <= 500_000 ? 80 : 75); // RBI, from 1 April 2026
+const ltvHome = (amt: number) => (amt <= 3_000_000 ? 90 : amt <= 7_500_000 ? 80 : 75); // RBI housing slabs
+
+export const COLLATERAL: Record<string, Collateral> = {
+  vehicle_2w: { label: "Two-wheeler, hypothecated to the lender", valueLabel: "On-road price of the two-wheeler", ltv: 95, rate: [9.5, 24] },
+  vehicle_car: { label: "Car, hypothecated to the lender", valueLabel: "On-road price of the car", ltv: 100, rate: [7.45, 14] },
+  vehicle_used: { label: "Used vehicle, hypothecated to the lender", valueLabel: "Valuation of the vehicle", ltv: 80, rate: [10.6, 18] },
+  home: { label: "Mortgage of the home being bought", valueLabel: "Market value of the home", ltv: ltvHome, rate: [7.5, 13.2] },
+  property_res: { label: "Residential property (mortgage)", valueLabel: "Market value of the property", ltv: 70, rate: [8.6, 14] },
+  property_com: { label: "Commercial property (mortgage)", valueLabel: "Market value of the property", ltv: 55, rate: [9.5, 15] },
+  gold: { label: "Gold jewellery pledged", valueLabel: "Value of the gold", ltv: ltvGold, rate: [9, 24] },
+  product: { label: "Product financed, hypothecated to the lender", valueLabel: "Price of the product", ltv: 90, rate: [12, 26] },
+  fd: { label: "Fixed deposit under lien", valueLabel: "Value of the fixed deposit", ltv: 90, rate: [7.5, 9.5] },
+  insurance: { label: "Life insurance policy assigned", valueLabel: "Surrender value of the policy", ltv: 90, rate: [9, 12] },
+  securities: { label: "Shares or mutual funds pledged", valueLabel: "Value of the shares or funds", ltv: 50, rate: [9.5, 14] },
+  machinery: { label: "Business stock or machinery hypothecated", valueLabel: "Value of the stock or machinery", ltv: 75, rate: [11, 18] },
+  none: { label: "No collateral" },
 };
 
-export const EMPLOYMENT = [
-  "Salaried - private company",
-  "Salaried - government",
-  "Self-employed - business owner",
-  "Self-employed - professional",
-  "Farmer",
-  "Gig or daily-wage worker",
-  "Homemaker",
-  "Retired",
-  "Student",
-];
+type LoanType = { collateral: string[]; tenure: [number, number]; unsecuredRate?: [number, number]; collateralFreeUpTo?: number };
+export const LOAN_TYPES: Record<string, LoanType> = {
+  "Two-wheeler loan": { collateral: ["vehicle_2w"], tenure: [12, 60] },
+  "Car loan": { collateral: ["vehicle_car"], tenure: [12, 96] },
+  "Used vehicle loan": { collateral: ["vehicle_used"], tenure: [12, 60] },
+  "Home loan": { collateral: ["home"], tenure: [60, 360] },
+  "Loan against property": { collateral: ["property_res", "property_com"], tenure: [12, 180] },
+  "Gold loan": { collateral: ["gold"], tenure: [3, 36] },
+  "Consumer durable loan": { collateral: ["product"], tenure: [3, 24] },
+  "Personal loan": { collateral: ["fd", "insurance", "securities", "gold", "property_res"], tenure: [6, 60] },
+  "Education loan": { collateral: ["none", "property_res", "fd"], unsecuredRate: [8, 14], tenure: [12, 180], collateralFreeUpTo: 750_000 },
+  "Business loan": { collateral: ["none", "machinery", "property_com"], unsecuredRate: [14, 24], tenure: [12, 84] },
+};
+
+export const maxLtv = (collateral: string, amount: number) => {
+  const cap = COLLATERAL[collateral]?.ltv;
+  return typeof cap === "function" ? cap(amount) : cap;
+};
+
+export const rateRange = (loanType: string, collateral: string): [number, number] | undefined =>
+  collateral === "none" ? LOAN_TYPES[loanType]?.unsecuredRate : COLLATERAL[collateral]?.rate;
+
+// Rate a lender would quote: low end for strong credit reports, high end for weak ones.
+export function price(loanType: string, collateral: string, score?: number | null, coScore?: number | null) {
+  const range = rateRange(loanType, collateral);
+  if (!range) return undefined;
+  const sc = score ?? coScore ?? null;
+  const risk = sc === null ? 0.5 : sc >= 800 ? 0.05 : sc >= 750 ? 0.15 : sc >= 700 ? 0.35 : sc >= 650 ? 0.6 : 0.85;
+  return Math.round((range[0] + (range[1] - range[0]) * risk) * 100) / 100;
+}
+
+const MAX_AGE_AT_END: Record<string, number> = { Salaried: 60, "Self-employed": 65, "Not stated": 65 };
+
+// Longest tenure: the product limit, and the loan must end by the age banks accept.
+// Loans against gold, deposits, policies or shares are repaid from the security, so they aren't capped by age.
+const LIQUID = ["gold", "fd", "insurance", "securities"];
+
+export function maxTenure(loanType: string, occupation: string, ageYears: number, collateral = "none") {
+  const productMax = LOAN_TYPES[loanType]?.tenure[1] ?? 0;
+  if (occupation === "Student" || LIQUID.includes(collateral)) return productMax;
+  let limit = occupation === "Retired" ? 75 : MAX_AGE_AT_END[EMPLOYMENT_GROUP[occupation] ?? "Not stated"];
+  if (loanType === "Loan against property") limit = Math.max(limit, 70);
+  return Math.max(0, Math.min(productMax, Math.floor((limit - ageYears) * 12)));
+}
+
+export const EMPLOYMENT_GROUP: Record<string, string> = {
+  "Salaried - private company": "Salaried",
+  "Salaried - government": "Salaried",
+  "Self-employed - business owner": "Self-employed",
+  "Self-employed - professional": "Self-employed",
+  Farmer: "Self-employed",
+  "Gig or daily-wage worker": "Self-employed",
+  Homemaker: "Not stated",
+  Retired: "Not stated",
+  Student: "Not stated",
+};
+
+export const EMPLOYMENT = Object.keys(EMPLOYMENT_GROUP);
 
 export const CO_RELATIONS = ["Spouse", "Parent", "Sibling", "Son or daughter", "Other relative", "Guarantor (not related)"];
 

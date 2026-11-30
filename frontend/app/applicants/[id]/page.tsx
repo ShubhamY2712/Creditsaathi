@@ -7,7 +7,7 @@ import DecisionCard from "@/components/DecisionCard";
 import WhyNote from "@/components/WhyNote";
 import { ButtonLink, QueryState } from "@/components/ui";
 import { type Applicant, type ModelResult, type Why, useApplicant } from "@/lib/api";
-import { INCOME_DOCS, maskPan } from "@/lib/application";
+import { COLLATERAL, INCOME_DOCS, maskPan } from "@/lib/application";
 import { date, money } from "@/lib/format";
 
 export default function ApplicantPage({ params }: { params: Promise<{ id: string }> }) {
@@ -95,7 +95,9 @@ function Details({ a }: { a: Applicant }) {
     ["Loan", `${i.loan_type}${i.loan_purpose ? `: ${i.loan_purpose}` : ""}`],
     ["Amount and terms", `${money(i.loan_amount as number)} for ${i.tenure_months} months at ${i.interest_rate}% a year`],
     ["Monthly EMI", `${money(loan.emi)} (all EMIs ${money(loan.total_emi)}, ${loan.foir.toFixed(0)}% of ${i.has_co_applicant ? "combined " : ""}income)`],
-    ["Secured on", loan.secured ? `${money(i.asset_value as number)} (${loan.ltv?.toFixed(1)}% loan-to-value)` : "Nothing (unsecured)"],
+    ["Security", loan.secured
+      ? `${COLLATERAL[String(i.collateral_type)]?.label ?? "Collateral"}, worth ${money(i.asset_value as number)} (${loan.ltv?.toFixed(1)}% loan-to-value)`
+      : "No collateral"],
     ["Household", `${a.audit.marital_status}, ${a.audit.dependents} dependent${a.audit.dependents === 1 ? "" : "s"}; ${a.audit.state} (${a.audit.city_tier})`],
     ["Work", `${i.employment_type}${i.employer_or_business ? `, ${i.employer_or_business}` : ""}, ${i.years_in_work} years`],
     ["Monthly take-home income", money(i.monthly_income as number)],

@@ -3,11 +3,13 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type Resolver, useForm, type UseFormRegister } from "react-hook-form";
 import { z } from "zod";
 import { type Applicant, type ApplicantInput, ApiError, useSaveApplicant } from "@/lib/api";
-import { CO_RELATIONS, EMPLOYMENT, emi, ID_DOCS, INCOME_DOCS, LOAN_TYPES, MAX_FOIR, STATES } from "@/lib/application";
+import {
+  CO_RELATIONS, COLLATERAL, EMPLOYMENT, emi, ID_DOCS, INCOME_DOCS, LOAN_TYPES, MAX_FOIR, maxLtv, maxTenure, price, rateRange, STATES,
+} from "@/lib/application";
 import { money } from "@/lib/format";
 import { Button, ErrorNote } from "./ui";
 
@@ -29,7 +31,7 @@ const CO_FIELDS = ["co_name", "co_relation", "co_occupation", "co_monthly_income
 const STEP_FIELDS: string[][] = [
   ["name_tag", "date_of_birth", "state", "city_tier", "gender", "marital_status", "dependents", "employment_type",
     "employer_or_business", "years_in_work", "monthly_income", "has_co_applicant", ...CO_FIELDS],
-  ["loan_type", "loan_purpose", "loan_amount", "asset_value", "tenure_months", "interest_rate"],
+  ["loan_type", "loan_purpose", "loan_amount", "collateral_type", "asset_value", "tenure_months"],
   ["pan_number", "aadhaar_last4", "pan"],
   ["bureau_consent", "bureau_score", "card_utilisation", ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])],
 ];
@@ -40,6 +42,15 @@ const b = z.boolean().optional();
 
 const num = (v: unknown) => (v === "" || v === undefined ? NaN : Number(v));
 
+const ageOf = (dob: unknown) => (dob ? (Date.now() - new Date(dob as string).getTime()) / (365.25 * 864e5) : NaN);
+
+// The collateral in use: the one chosen if this loan type allows it, else the type's default.
+const collateralOf = (v: Record<string, unknown>) => {
+  const t = LOAN_TYPES[v.loan_type as string];
+  if (!t) return "";
+  return t.collateral.includes(v.collateral_type as string) ? (v.collateral_type as string) : t.collateral[0];
+};
+
 const schema = z
   .object(
     Object.fromEntries(
@@ -47,7 +58,7 @@ const schema = z
         ...["name_tag", "date_of_birth", "state", "city_tier", "gender", "marital_status", "dependents",
           "employment_type", "employer_or_business", "card_utilisation", ...CO_FIELDS,
           "years_in_work", "monthly_income", "loan_type", "loan_purpose", "loan_amount", "asset_value",
-          "tenure_months", "interest_rate", "pan_number", "aadhaar_last4", "bureau_score",
+          "tenure_months", "collateral_type", "pan_number", "aadhaar_last4", "bureau_score",
           ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])].map((k) => [k, s]),
         ...["homemaker", "has_co_applicant", "pan", "aadhaar", "bureau_consent", "no_credit_history",
           ...ID_DOCS.map((d) => d.name), ...INCOME_DOCS.map((d) => d.name)].map((k) => [k, b]),
@@ -67,7 +78,7 @@ const schema = z
     need("name_tag", "applicant's name");
     if (!v.date_of_birth) add("date_of_birth", "Enter the date of birth.");
     else {
-      const age = (Date.now() - new Date(v.date_of_birth as string).getTime()) / (365.25 * 864e5);
+      const age = ageOf(v.date_of_birth);
       if (age < 18 || age > 100) add("date_of_birth", "The applicant must be between 18 and 100 years old.");
     }
     if (!v.state) add("state", "Choose the state.");
@@ -96,12 +107,24 @@ const schema = z
     if (v.loan_type === "Education loan" && !v.has_co_applicant)
       add("loan_type", "Education loans need a co-applicant. Add one in step 1.");
     range("loan_amount", "loan amount", 5000, 50_000_000);
-    if (type?.secured) {
-      range("asset_value", type.assetLabel!.toLowerCase(), 1, 200_000_000);
-      if (num(v.loan_amount) > num(v.asset_value)) add("loan_amount", "The loan can't be more than the value of what it is secured on.");
+    if (type) {
+      const coll = collateralOf(v);
+      const amount = num(v.loan_amount);
+      if (coll === "none" && type.collateralFreeUpTo && amount > type.collateralFreeUpTo)
+        add("collateral_type", `Above ₹${type.collateralFreeUpTo.toLocaleString("en-IN")} this loan needs collateral.`);
+      if (coll !== "none") {
+        const c = COLLATERAL[coll];
+        range("asset_value", c.valueLabel!.toLowerCase(), 1, 200_000_000);
+        const cap = maxLtv(coll, amount)!;
+        if (amount > (num(v.asset_value) * cap) / 100)
+          add("loan_amount", `Lenders give at most ${cap}% of the ${c.valueLabel!.toLowerCase()} (up to ₹${Math.floor((num(v.asset_value) * cap) / 100).toLocaleString("en-IN")}).`);
+      }
+      const age = ageOf(v.date_of_birth);
+      const lo = type.tenure[0];
+      const hi = Number.isNaN(age) ? type.tenure[1] : maxTenure(v.loan_type as string, v.employment_type as string, age, coll);
+      if (hi < lo) add("tenure_months", "At this age the loan can't be repaid before the age limit banks use.");
+      else range("tenure_months", "tenure", lo, hi, true);
     }
-    range("tenure_months", "tenure", 3, 360, true);
-    range("interest_rate", "interest rate", 5, 36);
 
     if (v.pan && !/^[A-Z]{3}[ABCFGHLJPTK][A-Z]\d{4}[A-Z]$/.test(String(v.pan_number ?? "").trim().toUpperCase()))
       add("pan_number", "PAN number must look like ABCPE1234F.");
@@ -142,14 +165,13 @@ function defaults(a?: Applicant): Values {
     out[`${m}__y`] = a ? String(Math.floor(total / 12)) : "";
     out[`${m}__m`] = a ? String(total % 12) : "";
   }
-  if (!a) out.interest_rate = "";
   return out;
 }
 
 function toPayload(v: Values): ApplicantInput {
   const noHistory = v.no_credit_history === true;
   const n = (k: string) => (noHistory ? 0 : Number(v[k] || 0));
-  const secured = LOAN_TYPES[v.loan_type as string]?.secured;
+  const coll = collateralOf(v);
   const out: Record<string, unknown> = {
     name_tag: String(v.name_tag).trim(),
     date_of_birth: v.date_of_birth,
@@ -177,9 +199,9 @@ function toPayload(v: Values): ApplicantInput {
     loan_type: v.loan_type,
     loan_purpose: String(v.loan_purpose ?? "").trim(),
     loan_amount: Number(v.loan_amount),
-    asset_value: secured ? Number(v.asset_value) : null,
+    collateral_type: coll,
+    asset_value: coll !== "none" ? Number(v.asset_value) : null,
     tenure_months: Number(v.tenure_months),
-    interest_rate: Number(v.interest_rate),
     pan: v.pan === true,
     pan_number: v.pan ? String(v.pan_number).trim().toUpperCase() : "",
     aadhaar: v.aadhaar === true,
@@ -221,14 +243,20 @@ function Text({ name, label, reg, err, type = "text", hint, unit, disabled, ...r
   );
 }
 
-function Select({ name, label, reg, err, options }: { name: string; label: string; reg: Reg; err?: string; options: string[] }) {
+function Select({ name, label, reg, err, options, hint }: {
+  name: string; label: string; reg: Reg; err?: string; options: (string | [string, string])[]; hint?: string;
+}) {
   return (
     <div>
       <label htmlFor={`f-${name}`} className="mb-1 block text-[15px] font-medium">{label}</label>
       <select id={`f-${name}`} {...reg(name)} aria-invalid={!!err} className={INPUT}>
         <option value="">Choose…</option>
-        {options.map((o) => <option key={o} value={o}>{o}</option>)}
+        {options.map((o) => {
+          const [value, text] = typeof o === "string" ? [o, o] : o;
+          return <option key={value} value={value}>{text}</option>;
+        })}
       </select>
+      {hint && <p className="mt-1 text-[14px] text-muted">{hint}</p>}
       <Err msg={err} />
     </div>
   );
@@ -291,8 +319,24 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
   const v = watch();
   const noHistory = v.no_credit_history === true;
   const type = LOAN_TYPES[v.loan_type as string];
+  const coll = collateralOf(v);
   const amount = Number(v.loan_amount) || 0;
-  const newEmi = emi(amount, Number(v.interest_rate) || 0, Number(v.tenure_months) || 0);
+  const range = type ? rateRange(v.loan_type as string, coll) : undefined;
+  const score = !noHistory && v.bureau_score ? Number(v.bureau_score) : null;
+  const coScore = v.has_co_applicant && v.co_bureau_score ? Number(v.co_bureau_score) : null;
+  const rate = type ? price(v.loan_type as string, coll, score, coScore) : undefined;
+  const age = ageOf(v.date_of_birth);
+  const tenureMax = type && !Number.isNaN(age) ? maxTenure(v.loan_type as string, v.employment_type as string, age, coll) : undefined;
+  const newEmi = emi(amount, rate ?? 0, Number(v.tenure_months) || 0);
+  const assetValue = coll && coll !== "none" ? Number(v.asset_value) || 0 : 0;
+  const ltvCap = coll && coll !== "none" ? maxLtv(coll, amount) : undefined;
+
+  // A new loan type starts on its default collateral.
+  const { setValue } = form;
+  useEffect(() => {
+    const t = LOAN_TYPES[v.loan_type as string];
+    if (t && !t.collateral.includes(v.collateral_type as string)) setValue("collateral_type", t.collateral[0]);
+  }, [v.loan_type, v.collateral_type, setValue]);
   const existingEmi = noHistory ? 0 : Number(v.pri_emi) || 0;
   const withCo = v.has_co_applicant === true;
   const income = (Number(v.monthly_income) || 0) + (withCo ? Number(v.co_monthly_income) || 0 : 0);
@@ -384,21 +428,33 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
               <Select name="loan_type" label="Loan type" reg={reg} err={e("loan_type")} options={Object.keys(LOAN_TYPES)} />
               <Text name="loan_purpose" label="What the loan is for" reg={reg} err={e("loan_purpose")} hint="Optional" />
               <Text name="loan_amount" label="Loan amount" unit="₹" type="number" min={0} reg={reg} err={e("loan_amount")} />
-              {type?.secured && (
-                <Text name="asset_value" label={type.assetLabel!} unit="₹" type="number" min={0} reg={reg} err={e("asset_value")} />
+              {type && (
+                <Select name="collateral_type" label="Security for the loan" reg={reg} err={e("collateral_type")}
+                  options={type.collateral.map((c) => [c, COLLATERAL[c].label] as [string, string])}
+                  hint={type.collateralFreeUpTo ? `No collateral needed up to ₹${type.collateralFreeUpTo.toLocaleString("en-IN")} (government credit guarantee)` : undefined} />
               )}
-              <Text name="tenure_months" label="Tenure" unit="months" type="number" min={3} max={360} reg={reg}
-                err={e("tenure_months")} />
-              <Text name="interest_rate" label="Interest rate" unit="% a year" type="number" step="0.01" min={5} max={36}
-                reg={reg} err={e("interest_rate")} />
+              {coll && coll !== "none" && (
+                <Text name="asset_value" label={COLLATERAL[coll].valueLabel!} unit="₹" type="number" min={0} reg={reg}
+                  err={e("asset_value")} hint={ltvCap ? `Lenders lend up to ${ltvCap}% of this` : undefined} />
+              )}
+              <Text name="tenure_months" label="Tenure" unit="months" type="number" min={type?.tenure[0] ?? 3}
+                max={tenureMax ?? 360} reg={reg} err={e("tenure_months")}
+                hint={type ? `${type.tenure[0]} to ${tenureMax ?? type.tenure[1]} months${tenureMax !== undefined && tenureMax < type.tenure[1] ? ", limited by the applicant's age" : ""}` : undefined} />
             </div>
-            <dl className="grid gap-4 rounded-md bg-card px-4 py-4 sm:grid-cols-3">
+            <dl className="grid gap-4 rounded-md bg-card px-4 py-4 sm:grid-cols-4">
+              <Figure label="Interest rate" value={rate ? `${rate}% a year` : "–"} />
               <Figure label="Monthly EMI" value={newEmi ? money(Math.round(newEmi)) : "–"} />
               <Figure label="Loan-to-value"
-                value={!type ? "–" : type.secured ? (Number(v.asset_value) ? `${((amount / Number(v.asset_value)) * 100).toFixed(1)}%` : "–") : "Unsecured"} />
+                value={!type ? "–" : coll === "none" ? "No collateral" : assetValue ? `${((amount / assetValue) * 100).toFixed(1)}%` : "–"} />
               <Figure label={withCo ? "EMIs as share of combined income" : "EMIs as share of income"} value={foir ? `${foir.toFixed(0)}%` : "–"}
                 warn={foir > MAX_FOIR} />
             </dl>
+            {range && (
+              <p className="text-[14px] text-muted">
+                Rates for this loan run from {range[0]}% to {range[1]}% a year. The rate is set from the CIBIL score
+                {score === null && coScore === null ? " in step 4; until then it shows the middle of the range" : ""}.
+              </p>
+            )}
           </Section>
         )}
 

@@ -2,10 +2,11 @@
 
 Most rows come from a synthetic Kaggle dataset (sample_data/kaggle_rows.json; source and licence inside).
 From each row we keep age, gender, marital status, city tier, state, job, income, existing loans and EMI,
-card use, enquiries, late payments, CIBIL score, loan amount, tenure, interest rate and purpose. The dataset
-has no names, documents or detailed credit report, so those are made up below by fixed rules (marked
-"derived"). A few extra applicants cover groups the dataset lacks: no credit history, farmers, gig workers,
-homemakers, a student, a retired person, home, used-vehicle and consumer-durable loans.
+card use, enquiries, late payments, CIBIL score, loan amount, tenure and purpose. The dataset has no names,
+documents, collateral values or detailed credit report, so those are made up below by fixed rules (marked
+"derived"). The interest rate is not sent: the API prices it from the loan type, collateral and CIBIL score. A few extra applicants cover groups the dataset lacks: no credit history, farmers, gig workers,
+homemakers, a student, a retired person, home, used-vehicle and consumer-durable loans, and first-time
+borrowers with no credit report (the group CreditSaathi is built for).
 
 Usage: python seed_samples.py [API_BASE]   e.g. http://localhost:8000 or https://<site>/api
 """
@@ -15,6 +16,8 @@ import sys
 import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
+
+from app.application import EMPLOYMENT as GROUP, LOAN_TYPES, max_ltv, max_tenure
 
 API = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000").rstrip("/")
 TODAY = date(2026, 11, 30)
@@ -67,28 +70,49 @@ def pan_for(key, surname):
     return f"{head}P{surname[0]}{h % 9000 + 1000}{letters[h % 24]}"
 
 
-def loan_for(r, age, emp):
-    """Dataset purpose + collateral flag -> our loan type, purpose text and value of the security."""
+def covered(collateral, amount, share):
+    """derived: a collateral value that puts the loan at `share` of the lender's LTV cap."""
+    return round(amount / (max_ltv(collateral, amount) / 100 * share), -3)
+
+
+def loan_for(r, age, emp, key):
+    """Dataset purpose + collateral flag -> loan type, purpose text, collateral and its value."""
     purpose, amount, secured = r["loan_purpose"], num(r["loan_amount_requested_inr"]), r["collateral_provided"] == "Yes"
     if purpose == "Vehicle Purchase":
         if amount <= 150000:
-            return "Two-wheeler loan", "New scooter", round(amount / 0.85, -3)
-        return "Car loan", "Small car for the family", round(amount / 0.8, -3)
+            return "Two-wheeler loan", "New scooter", "vehicle_2w", round(amount / 0.85, -3)
+        return "Car loan", "Small car for the family", "vehicle_car", round(amount / 0.8, -3)
     if purpose == "Home Renovation" and secured:
-        return "Loan against property", "Renovating the family home", round(amount * 4, -4)
-    if purpose == "Education":
-        if age < 30:
-            return "Education loan", "Postgraduate course", None
-        return "Personal loan", "Child's college fees", None
-    if purpose == "Business Expansion":
-        if emp in ("Business Owner", "Self-Employed Professional"):
-            if secured:
-                return "Loan against property", "Expanding the business", round(amount * 4, -4)
-            return "Business loan", "Stock and equipment", None
-        return "Personal loan", "Starting a side business", None
+        return "Loan against property", "Renovating the family home", "property_res", round(amount * 4, -4)
+    if purpose == "Education" and age < 30:
+        if amount > LOAN_TYPES["Education loan"]["collateral_free_up_to"]:
+            return "Education loan", "Postgraduate course", "property_res", round(amount * 3, -4)
+        return "Education loan", "Postgraduate course", "none", None
+    if purpose == "Business Expansion" and emp in ("Business Owner", "Self-Employed Professional"):
+        if secured:
+            return "Loan against property", "Expanding the business", "property_com", round(amount * 3, -4)
+        return "Business loan", "Stock and equipment", "none", None
+    text = {"Education": "Child's college fees", "Business Expansion": "Starting a side business"}.get(purpose) \
+        or PURPOSE_TEXT[purpose]
     if secured:  # weddings, medical bills and the like are commonly financed against gold
-        return "Gold loan", PURPOSE_TEXT[purpose], round(amount / 0.75, -3)
-    return "Personal loan", PURPOSE_TEXT[purpose], None
+        return "Gold loan", text, "gold", covered("gold", amount, 0.9)
+    # derived: personal loans here are always secured. Salaried people pledge an FD or an insurance policy,
+    # the self-employed gold or investments, larger amounts a house.
+    if amount > 1_000_000:
+        coll = "property_res"
+    elif emp.startswith("Salaried"):
+        coll = pick(["fd", "insurance"], key)
+    else:
+        coll = pick(["gold", "securities"], key)
+    return "Personal loan", text, coll, covered(coll, amount, pick([0.7, 0.85, 0.95], key + "c"))
+
+
+def fit_tenure(loan_type, occupation, dob, wanted, collateral):
+    """Tenure the applicant asked for, cut to what the product and their age allow."""
+    age = (TODAY - date.fromisoformat(dob)).days / 365.25
+    lo = LOAN_TYPES[loan_type]["tenure"][0]
+    hi = max_tenure(loan_type, GROUP[occupation], occupation, age, collateral)
+    return max(lo, min(hi, wanted))
 
 
 def from_dataset(r):
@@ -105,10 +129,9 @@ def from_dataset(r):
     emi_now = num(r["existing_emi_monthly_inr"])
     active = int(num(r["existing_loans_count"])) or (1 if emi_now else 0)
     married = r["marital_status"] == "Married"
-    loan_type, purpose, asset = loan_for(r, age, emp)
-    tenure = int(r["loan_tenure_months"])
-    if loan_type == "Gold loan":
-        tenure = min(tenure, 36)
+    loan_type, purpose, collateral, asset = loan_for(r, age, emp, key)
+    dob = (TODAY - timedelta(days=int(age * 365.25) + sum(map(ord, key)) % 300)).isoformat()
+    tenure = fit_tenure(loan_type, EMPLOYMENT[emp], dob, int(r["loan_tenure_months"]), collateral)
 
     # derived: credit report details the dataset doesn't have
     closed = 1 if age > 30 else 0
@@ -143,14 +166,14 @@ def from_dataset(r):
 
     return {
         "name_tag": f"{first} {surname}",
-        "date_of_birth": (TODAY - timedelta(days=int(age * 365.25) + sum(map(ord, key)) % 300)).isoformat(),
+        "date_of_birth": dob,
         "state": state, "city_tier": r["city_tier"], "gender": gender, "marital_status": r["marital_status"],
         "dependents": (1 + sum(map(ord, key)) % 3) if married else (sum(map(ord, key)) % 2 if r["marital_status"] != "Single" else 0),
         "homemaker": False, "employment_type": EMPLOYMENT[emp], "employer_or_business": pick(EMPLOYER[emp], key),
         "years_in_work": max(1, min(age - 20, round(vintage))), "monthly_income": income,
         **co,
         "loan_type": loan_type, "loan_purpose": purpose, "loan_amount": num(r["loan_amount_requested_inr"]),
-        "asset_value": asset, "tenure_months": tenure, "interest_rate": num(r["interest_rate_offered_pct"]),
+        "collateral_type": collateral, "asset_value": asset, "tenure_months": tenure,
         "pan": True, "pan_number": pan_for(key, surname), "aadhaar": True, "aadhaar_last4": f"{sum(map(ord, key)) * 37 % 10000:04d}",
         **{d: d in docs for d in ("voter_id", "driving_licence", "passport", "salary_slips", "form_16", "itr",
                                   "bank_statement", "gst_or_udyam")},
@@ -168,12 +191,13 @@ def from_dataset(r):
 
 
 def extra(name, dob, gender, state, tier, marital, dependents, work, employer, years, income, loan_type, purpose,
-          amount, asset, tenure, rate, docs, pan_number="", aadhaar4="", homemaker=False, report=None, co=None):
+          amount, collateral, asset, tenure, docs, pan_number="", aadhaar4="", homemaker=False, report=None, co=None):
     return {"name_tag": name, "date_of_birth": dob, "state": state, "city_tier": tier, "gender": gender,
             "marital_status": marital, "dependents": dependents, "homemaker": homemaker, "employment_type": work,
             "employer_or_business": employer, "years_in_work": years, "monthly_income": income, **(co or {}),
-            "loan_type": loan_type, "loan_purpose": purpose, "loan_amount": amount, "asset_value": asset,
-            "tenure_months": tenure, "interest_rate": rate, "pan": "pan" in docs, "pan_number": pan_number,
+            "loan_type": loan_type, "loan_purpose": purpose, "loan_amount": amount, "collateral_type": collateral,
+            "asset_value": asset, "tenure_months": fit_tenure(loan_type, work, dob, tenure, collateral),
+            "pan": "pan" in docs, "pan_number": pan_number,
             "aadhaar": "aadhaar" in docs, "aadhaar_last4": aadhaar4,
             **{d: d in docs for d in ("voter_id", "driving_licence", "passport", "salary_slips", "form_16", "itr",
                                       "bank_statement", "gst_or_udyam")},
@@ -187,35 +211,35 @@ def report(score, **fields):
 # Groups the dataset doesn't have: no credit history, farmers, gig workers, homemakers, a student, a retired person.
 EXTRAS = [
     extra("Ravi Kulkarni", "2000-03-14", "Man", "Maharashtra", "Tier 2", "Single", 0, "Self-employed - business owner",
-          "Mobile repair shop", 4, 28000, "Two-wheeler loan", "Scooter for doorstep repairs", 60000, 80000, 24, 12,
+          "Mobile repair shop", 4, 28000, "Two-wheeler loan", "Scooter for doorstep repairs", 60000, "vehicle_2w", 80000, 24,
           ["pan", "aadhaar", "driving_licence", "bank_statement"], "BQKPK4821L", "4821"),
     extra("Deepak Verma", "2003-08-21", "Man", "Delhi", "Tier 1", "Single", 0, "Gig or daily-wage worker",
-          "Food delivery partner", 2, 24000, "Two-wheeler loan", "Bike for delivery work", 72000, 85000, 24, 14,
+          "Food delivery partner", 2, 24000, "Two-wheeler loan", "Bike for delivery work", 72000, "vehicle_2w", 85000, 24,
           ["aadhaar", "driving_licence", "bank_statement"], aadhaar4="6075"),
     extra("Anjali Patil", "1995-01-09", "Woman", "Maharashtra", "Tier 3", "Married", 2, "Homemaker",
           "Home tiffin service", 2, 15000, "Consumer durable loan", "Refrigerator for the tiffin business", 32000,
-          38000, 12, 16, ["aadhaar", "voter_id", "bank_statement"], aadhaar4="5512", homemaker=True),
+          "product", 38000, 12, ["aadhaar", "voter_id", "bank_statement"], aadhaar4="5512", homemaker=True),
     extra("Fatima Khan", "1974-06-15", "Woman", "Karnataka", "Tier 2", "Widowed", 1, "Homemaker",
-          "Embroidery work from home", 6, 18000, "Gold loan", "Son's college fees", 60000, 90000, 12, 10,
+          "Embroidery work from home", 6, 18000, "Gold loan", "Son's college fees", 60000, "gold", 90000, 12,
           ["aadhaar", "voter_id"], aadhaar4="8841", homemaker=True,
           report=report(690, pri_total_loans=1, pri_active_loans=1, pri_outstanding=22000, pri_sanctioned=35000,
                         pri_disbursed=35000, pri_emi=1900, avg_loan_age_months=14, credit_history_months=14)),
     extra("Suresh Yadav", "1980-09-02", "Man", "Uttar Pradesh", "Tier 3", "Married", 3, "Farmer",
           "Wheat and sugarcane farm", 22, 25000, "Gold loan", "Seeds and fertiliser for the rabi crop", 120000,
-          180000, 12, 9.5, ["pan", "aadhaar", "voter_id", "bank_statement"], "EYDPY5547H", "3390",
+          "gold", 180000, 12, ["pan", "aadhaar", "voter_id", "bank_statement"], "EYDPY5547H", "3390",
           report=report(712, pri_total_loans=2, pri_sanctioned=90000, pri_disbursed=90000, avg_loan_age_months=40,
                         credit_history_months=74)),
     extra("Lakshmi Murugan", "1990-04-11", "Woman", "Tamil Nadu", "Tier 3", "Married", 2, "Farmer",
-          "Dairy (four cows)", 9, 16000, "Used vehicle loan", "Second-hand pickup for milk delivery", 180000, 260000,
-          36, 15, ["aadhaar", "voter_id", "driving_licence", "bank_statement"], aadhaar4="1207"),
+          "Dairy (four cows)", 9, 16000, "Used vehicle loan", "Second-hand pickup for milk delivery", 180000, "vehicle_used",
+          260000, 36, ["aadhaar", "voter_id", "driving_licence", "bank_statement"], aadhaar4="1207"),
     extra("Neha Gupta", "2005-02-17", "Woman", "Madhya Pradesh", "Tier 2", "Single", 0, "Student",
-          "B.Tech, final year", 0, 0, "Education loan", "M.Tech fees and hostel", 450000, None, 84, 10.5,
+          "B.Tech, final year", 0, 0, "Education loan", "M.Tech fees and hostel", 450000, "none", None, 84,
           ["pan", "aadhaar", "itr", "bank_statement"], "CPGPG3381M", "9915",
           co={"has_co_applicant": True, "co_name": "Ramesh Gupta", "co_relation": "Parent",
               "co_occupation": "Self-employed - business owner", "co_monthly_income": 55000, "co_existing_emi": 4000,
               "co_bureau_score": 731}),
     extra("Rahul Mehta", "1984-10-05", "Man", "Madhya Pradesh", "Tier 2", "Married", 2, "Salaried - government",
-          "State electricity board", 12, 110000, "Home loan", "2BHK flat in Indore", 2500000, 4000000, 240, 8.6,
+          "State electricity board", 12, 110000, "Home loan", "2BHK flat in Indore", 2500000, "home", 4000000, 240,
           ["pan", "aadhaar", "passport", "salary_slips", "form_16", "itr"], "JKMPM1199A", "2204",
           co={"has_co_applicant": True, "co_name": "Shalini Mehta", "co_relation": "Spouse",
               "co_occupation": "Salaried - private company", "co_monthly_income": 48000, "co_existing_emi": 0,
@@ -224,10 +248,35 @@ EXTRAS = [
                         pri_disbursed=880000, pri_emi=9200, avg_loan_age_months=44, credit_history_months=118,
                         enquiries=1, card_utilisation=22)),
     extra("Joseph Thomas", "1962-12-01", "Man", "Kerala", "Tier 2", "Married", 0, "Retired", "Pension from the state",
-          3, 32000, "Personal loan", "Cataract surgery", 80000, None, 24, 13,
+          3, 32000, "Personal loan", "Cataract surgery", 80000, "fd", 120000, 24,
           ["pan", "aadhaar", "bank_statement"], "AFTPT6652K", "4410",
           report=report(802, pri_total_loans=3, pri_sanctioned=400000, pri_disbursed=400000, avg_loan_age_months=96,
                         credit_history_months=210)),
+    # First-time borrowers with no credit report: the people CreditSaathi is meant for.
+    extra("Sunita Devi", "1992-05-20", "Woman", "Bihar", "Tier 3", "Married", 2, "Gig or daily-wage worker",
+          "Domestic worker, three households", 6, 12000, "Gold loan", "Daughter's school admission", 40000, "gold",
+          60000, 12, ["aadhaar", "voter_id", "bank_statement"], aadhaar4="7731"),
+    extra("Mohan Lal Meena", "1981-07-03", "Man", "Rajasthan", "Tier 3", "Married", 3, "Farmer", "Mustard and bajra farm",
+          20, 20000, "Gold loan", "Tube-well repair", 100000, "gold", 150000, 12,
+          ["pan", "aadhaar", "voter_id", "bank_statement"], "BMLPM2290Q", "5064"),
+    extra("Pooja Sharma", "2003-01-11", "Woman", "Uttar Pradesh", "Tier 2", "Single", 0, "Salaried - private company",
+          "Retail chain, store associate", 1, 18000, "Two-wheeler loan", "Scooter to get to work", 65000, "vehicle_2w",
+          80000, 36, ["aadhaar", "salary_slips", "bank_statement"], aadhaar4="3318"),
+    extra("Arjun Nair", "1999-09-27", "Man", "Kerala", "Tier 2", "Single", 1, "Gig or daily-wage worker",
+          "App-based cab driver", 3, 35000, "Used vehicle loan", "Own car instead of a rented one", 300000,
+          "vehicle_used", 420000, 48, ["aadhaar", "driving_licence", "bank_statement"], aadhaar4="9902"),
+    extra("Kavita Jadhav", "1988-03-08", "Woman", "Maharashtra", "Tier 3", "Married", 2, "Homemaker",
+          "Tailoring from home", 5, 10000, "Consumer durable loan", "Electric sewing machine", 25000, "product", 30000,
+          12, ["aadhaar", "voter_id", "bank_statement"], aadhaar4="4127", homemaker=True),
+    extra("Imran Shaikh", "1997-12-02", "Man", "Gujarat", "Tier 2", "Married", 1, "Self-employed - business owner",
+          "Tea stall near the bus depot", 5, 22000, "Gold loan", "Second stall and a new counter", 80000, "gold",
+          110000, 12, ["pan", "aadhaar", "bank_statement", "gst_or_udyam"], "DISPS7710C", "2289"),
+    extra("Harpreet Kaur", "1995-06-14", "Woman", "Punjab", "Tier 2", "Single", 0, "Self-employed - professional",
+          "Beauty parlour", 4, 30000, "Personal loan", "New salon chairs and equipment", 150000, "fd", 200000, 24,
+          ["pan", "aadhaar", "itr", "bank_statement"], "CHKPK3302R", "6610"),
+    extra("Ganesh Gowda", "1976-02-25", "Man", "Karnataka", "Tier 3", "Married", 2, "Farmer", "Areca nut plantation",
+          25, 18000, "Two-wheeler loan", "Motorcycle for the farm", 70000, "vehicle_2w", 85000, 24,
+          ["aadhaar", "voter_id", "driving_licence", "bank_statement"], aadhaar4="8395"),
 ]
 
 

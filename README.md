@@ -123,13 +123,28 @@ creditsaathi/
 
 **Step 1 — Applicant and income:** full name, date of birth, state, gender, homemaker (these four are fairness-audit only), occupation (9 options, mapped to the model's Salaried / Self-employed / Not stated), employer or business name, years in this work, monthly take-home income.
 
-**Step 2 — Loan:** loan type (two-wheeler, car, used vehicle, home, loan against property, gold, consumer durable, personal, education, business), what it is for, amount, tenure in months, interest rate. Secured types also ask the value of what the loan is secured on (on-road price, market value of the home, value of the gold, …). The form shows the EMI, loan-to-value and EMIs as a share of income as you type.
+**Step 2 — Loan:** loan type (two-wheeler, car, used vehicle, home, loan against property, gold, consumer durable, personal, education, business), what it is for, amount, the security for the loan and its value, and tenure in months. The applicant does not choose the interest rate or the EMI: the rate is set from the loan type, the security and the CIBIL score (co-applicant's score if the applicant has none), and the EMI follows from amount, rate and tenure. The form shows rate, EMI, loan-to-value and EMIs as a share of income as you type.
+
+| Loan type | Security taken | Max loan-to-value | Rate (% a year) | Tenure (months) |
+|---|---|---|---|---|
+| Two-wheeler | the vehicle | 95% | 9.5–24 | 12–60 |
+| Car | the car | 100% of on-road price | 7.45–14 | 12–96 |
+| Used vehicle | the vehicle | 80% of valuation | 10.6–18 | 12–60 |
+| Home | the home | 90% up to ₹30 lakh, 80% to ₹75 lakh, 75% above (RBI) | 7.5–13.2 | 60–360 |
+| Loan against property | residential / commercial property | 70% / 55% | 8.6–14 / 9.5–15 | 12–180 |
+| Gold | gold jewellery | 85% up to ₹2.5 lakh, 80% to ₹5 lakh, 75% above (RBI, from 1 Apr 2026) | 9–24 | 3–36 |
+| Consumer durable | the product | 90% | 12–26 | 3–24 |
+| Personal (always secured here) | FD 90%, LIC policy 90% of surrender value, shares or funds 50%, gold, or a house 70% | as listed | FD 7.5–9.5, policy 9–12, shares 9.5–14 | 6–60 |
+| Education | none up to ₹7.5 lakh (CGFSEL guarantee); property or FD above | 70% / 90% | 8–14 unsecured | 12–180 |
+| Business | none (CGTMSE guarantee), stock or machinery 75%, commercial property 55% | as listed | 14–24 unsecured, 11–18 on stock | 12–84 |
+
+Where a rate sits in its range: CIBIL 800+ near the bottom (5%), 750–799 at 15%, 700–749 at 35%, 650–699 at 60%, below 650 at 85%, no score at the middle. Tenure must also end by the age lenders use: 60 for salaried, 65 for self-employed and others, 75 for retired applicants, 70 for loans against property. Loans against gold, deposits, policies or shares are repaid from the security and have no age cap; for students the parent co-applicant repays. Figures are from published lender terms in November 2026 (RBI repo rate 5.50%): SBI and HDFC home loans, BankBazaar car and two-wheeler tables, SBI auto loans, SBI and IIFL loan against property, RBI gold-lending directions, CGFSEL education-loan rules, and bank loan-against-FD terms.
 
 **Step 3 — Documents:** identity and address proof (PAN with its number, Aadhaar with its last 4 digits only, voter ID, driving licence, passport) and income proof (salary slips, Form 16, ITR, bank statement, GST or Udyam registration).
 
 **Step 4 — Credit report** (typed from the applicant's CIBIL report): consent to a bureau check, no-credit-history switch, CIBIL score; accounts in the applicant's name and as co-applicant or guarantor (total, open, overdue now, current balance, sanctioned, disbursed, EMI); repayment record (missed payments in 6 months, 30+ days late in 12 months, 90+ days late in 24 months, written off or settled); oldest and average account age; accounts opened in 6 months; enquiries.
 
-**How the model sees it.** The model learned from two-wheeler loans and needs an asset value. Secured loans pass the value of their security; unsecured loans have none, so they count as 100% loan-to-value. The model's "why" notes are reworded to name the real asset ("home value of …") or say "no collateral against the loan".
+**How the model sees it.** The model learned from two-wheeler loans, where the loan is a share of the vehicle's price. Every loan type is passed the same way: the value of its security is the model's asset value, so a ₹1.5 lakh loan against a ₹2 lakh FD is 75% loan-to-value. Loans with no security (education up to ₹7.5 lakh, guaranteed business loans) count as 100% loan-to-value. The "why" notes name the real security ("fixed deposit value of …") or say "no collateral against the loan".
 
 **Lending checks on top of the score** (`apply_policy` in `backend/app/application.py`):
 - Both systems decline if all EMIs would take more than 50% of take-home income, or if any account was written off or settled.

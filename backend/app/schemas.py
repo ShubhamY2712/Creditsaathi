@@ -5,7 +5,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .application import CO_RELATIONS, EMPLOYMENT, LOAN_TYPES
+from .application import C, CO_RELATIONS, EMPLOYMENT, LOAN_TYPES, max_ltv, max_tenure
 
 AUDIT_FIELDS = ("date_of_birth", "state", "gender", "homemaker", "marital_status", "dependents", "city_tier")
 PAN_RE = re.compile(r"^[A-Z]{3}[ABCFGHLJPTK][A-Z]\d{4}[A-Z]$")  # 4th letter = holder type (P = person)
@@ -45,9 +45,9 @@ class ApplicantIn(BaseModel):
     loan_type: LoanType
     loan_purpose: str = Field(default="", max_length=160)
     loan_amount: float = Field(ge=5_000, le=50_000_000)
+    collateral_type: str = "none"
     asset_value: Optional[float] = Field(default=None, gt=0, le=200_000_000)
     tenure_months: int = Field(ge=3, le=360)
-    interest_rate: float = Field(ge=5, le=36)
 
     # Step 3: KYC and income documents
     pan: bool
@@ -135,14 +135,29 @@ class ApplicantIn(BaseModel):
             raise ValueError("Enter a monthly income for the applicant or the co-applicant")
         if not self.bureau_consent:
             raise ValueError("The applicant must agree to a credit bureau check")
-        secured = LOAN_TYPES[self.loan_type][0]
-        if secured:
-            if not self.asset_value:
-                raise ValueError(f"Enter the {LOAN_TYPES[self.loan_type][1].lower()}")
-            if self.loan_amount > self.asset_value:
-                raise ValueError("The loan can't be more than the value of what it is secured on")
-        else:
+        product = LOAN_TYPES[self.loan_type]
+        if self.collateral_type not in product["collateral"]:
+            self.collateral_type = product["collateral"][0]
+        free_up_to = product.get("collateral_free_up_to")
+        if self.collateral_type == "none" and free_up_to and self.loan_amount > free_up_to:
+            raise ValueError(f"{self.loan_type}s above Rs {free_up_to:,} need collateral")
+        if self.collateral_type == "none":
             self.asset_value = None
+        else:
+            label = C[self.collateral_type][1].lower()
+            if not self.asset_value:
+                raise ValueError(f"Enter the {label}")
+            cap = max_ltv(self.collateral_type, self.loan_amount)
+            if self.loan_amount > self.asset_value * cap / 100:
+                raise ValueError(f"Lenders give at most {cap}% of the {label} for this loan "
+                                 f"(up to Rs {int(self.asset_value * cap / 100):,})")
+        age = (date.today() - self.date_of_birth).days / 365.25
+        lo = product["tenure"][0]
+        hi = max_tenure(self.loan_type, EMPLOYMENT[self.employment_type], self.employment_type, age, self.collateral_type)
+        if hi < lo:
+            raise ValueError(f"At this age the {self.loan_type.lower()} can't be repaid before the age limit banks use")
+        if not lo <= self.tenure_months <= hi:
+            raise ValueError(f"Tenure must be between {lo} and {hi} months for this applicant")
         if self.no_credit_history:
             self.bureau_score = None
             for name in type(self).model_fields:

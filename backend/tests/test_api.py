@@ -16,13 +16,13 @@ RAVI = {
     "employment_type": "Self-employed - business owner", "employer_or_business": "Mobile repair shop",
     "years_in_work": 4, "monthly_income": 28000,
     "loan_type": "Two-wheeler loan", "loan_purpose": "Scooter for deliveries", "loan_amount": 60000,
-    "asset_value": 80000, "tenure_months": 24, "interest_rate": 12,
+    "collateral_type": "vehicle_2w", "asset_value": 80000, "tenure_months": 24,
     "pan": True, "pan_number": "ABCPK1234F", "aadhaar": True, "aadhaar_last4": "4821", "driving_licence": True,
     "bank_statement": True, "bureau_consent": True, **NO_HISTORY,
 }
 MEENA = {**RAVI, "name_tag": "Test - Meena S", "date_of_birth": "1985-02-11", "gender": "Woman",
          "employment_type": "Salaried - private company", "monthly_income": 52000, "loan_type": "Personal loan",
-         "loan_amount": 150000, "asset_value": None, "tenure_months": 36, "interest_rate": 14,
+         "loan_amount": 150000, "collateral_type": "fd", "asset_value": 200000, "tenure_months": 36,
          "salary_slips": True, "no_credit_history": False, "bureau_score": 742, "pri_total_loans": 3,
          "pri_active_loans": 1, "pri_outstanding": 85000, "pri_sanctioned": 240000, "pri_disbursed": 230000,
          "pri_emi": 6500, "avg_loan_age_months": 16, "credit_history_months": 38, "enquiries": 2}
@@ -46,7 +46,8 @@ def test_two_wheeler_matches_model_and_crud(client):
     assert a["creditsaathi"]["score"] == 794 and a["creditsaathi"]["approved"]
     assert not a["traditional"]["approved"]
     assert a["transfer"]["se_only"]["score"] == 745 and a["transfer"]["with_transfer"]["score"] == 787
-    assert a["loan"]["ltv"] == 75.0 and a["loan"]["emi"] == 2824
+    # No CIBIL score: priced mid-range for a two-wheeler (9.5%-24%) -> 16.75%
+    assert a["inputs"]["interest_rate"] == 16.75 and a["loan"]["ltv"] == 75.0 and a["loan"]["emi"] == 2959
     assert "Self-employed" in a["groups"]
     aid = a["id"]
     edited = client.put(f"/applicants/{aid}", json={**RAVI, "loan_amount": 75000}).json()
@@ -55,15 +56,21 @@ def test_two_wheeler_matches_model_and_crud(client):
     assert client.get(f"/applicants/{aid}").status_code == 404
 
 
-def test_unsecured_loan_has_no_collateral_and_honest_notes(client):
+def test_personal_loan_is_secured_and_priced_by_collateral_and_score(client):
     a = client.post("/applicants", json=MEENA).json()
-    assert a["loan"]["secured"] is False and a["loan"]["ltv"] is None and a["inputs"]["asset_value"] is None
+    assert a["loan"]["secured"] and a["loan"]["ltv"] == 75.0
+    assert a["inputs"]["interest_rate"] == 8.2  # FD-backed, CIBIL 742 -> 7.5% + 35% of the 2-point range
     notes = a["creditsaathi"]["why"]["raised_score"] + a["creditsaathi"]["why"]["lowered_score"]
     assert not any("vehicle" in n for n in notes)
 
 
+def test_unsecured_education_loan_counts_as_full_ltv(client):
+    a = client.post("/applicants", json=STUDENT).json()
+    assert a["loan"]["secured"] is False and a["loan"]["ltv"] is None
+
+
 def test_affordability_declines_both(client):
-    a = client.post("/applicants", json={**MEENA, "monthly_income": 9000}).json()
+    a = client.post("/applicants", json={**MEENA, "monthly_income": 6000}).json()
     assert not a["traditional"]["approved"] and not a["creditsaathi"]["approved"]
     assert "monthly income" in a["creditsaathi"]["why"]["summary"]
 
@@ -77,7 +84,7 @@ def test_traditional_bank_rules(client):
 
 STUDENT = {**MEENA, "name_tag": "Test - Student", "date_of_birth": "2004-01-01", "employment_type": "Student",
            "monthly_income": 0, "salary_slips": False, "loan_type": "Education loan", "loan_amount": 600000,
-           "tenure_months": 84, "interest_rate": 10.5, "no_credit_history": True, "bureau_score": None,
+           "tenure_months": 84, "collateral_type": "none", "asset_value": None, "no_credit_history": True, "bureau_score": None,
            "has_co_applicant": True, "co_name": "Parent", "co_relation": "Parent",
            "co_occupation": "Salaried - government", "co_monthly_income": 90000, "co_existing_emi": 5000,
            "co_bureau_score": 760}
@@ -118,7 +125,10 @@ def test_summaries_match_saved(client):
     ({"aadhaar_last4": "12"}, "last 4 digits of the Aadhaar"),
     ({"bureau_consent": False}, "credit bureau check"),
     ({"asset_value": None}, "Enter the on-road price"),
-    ({"loan_amount": 90000}, "can't be more than the value"),
+    ({"loan_amount": 78000}, "at most 95% of the on-road price"),
+    ({"tenure_months": 72}, "Tenure must be between 12 and 60"),
+    ({"date_of_birth": "1962-01-01", "employment_type": "Salaried - government", "tenure_months": 60},
+     "age limit banks use"),
     ({"date_of_birth": "2015-01-01"}, "between 18 and 100"),
 ])
 def test_bad_input_422_with_clear_message(client, change, message):
