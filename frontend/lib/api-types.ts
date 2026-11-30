@@ -210,6 +210,91 @@ export interface components {
             /** Co Bureau Score */
             co_bureau_score?: number | null;
             /**
+             * Co Pan
+             * @default false
+             */
+            co_pan: boolean;
+            /**
+             * Co Aadhaar
+             * @default false
+             */
+            co_aadhaar: boolean;
+            /**
+             * Co No Credit History
+             * @default false
+             */
+            co_no_credit_history: boolean;
+            /**
+             * Co Total Loans
+             * @default 0
+             */
+            co_total_loans: number;
+            /**
+             * Co Active Loans
+             * @default 0
+             */
+            co_active_loans: number;
+            /**
+             * Co Overdue Loans
+             * @default 0
+             */
+            co_overdue_loans: number;
+            /**
+             * Co Outstanding
+             * @default 0
+             */
+            co_outstanding: number;
+            /**
+             * Co Sanctioned
+             * @default 0
+             */
+            co_sanctioned: number;
+            /**
+             * Co Disbursed
+             * @default 0
+             */
+            co_disbursed: number;
+            /**
+             * Co New Loans 6M
+             * @default 0
+             */
+            co_new_loans_6m: number;
+            /**
+             * Co Missed Payment Loans 6M
+             * @default 0
+             */
+            co_missed_payment_loans_6m: number;
+            /**
+             * Co Late 30 12M
+             * @default 0
+             */
+            co_late_30_12m: number;
+            /**
+             * Co Late 90 24M
+             * @default 0
+             */
+            co_late_90_24m: number;
+            /**
+             * Co Written Off Settled
+             * @default 0
+             */
+            co_written_off_settled: number;
+            /**
+             * Co Avg Loan Age Months
+             * @default 0
+             */
+            co_avg_loan_age_months: number;
+            /**
+             * Co Credit History Months
+             * @default 0
+             */
+            co_credit_history_months: number;
+            /**
+             * Co Enquiries
+             * @default 0
+             */
+            co_enquiries: number;
+            /**
              * Loan Type
              * @enum {string}
              */
@@ -230,6 +315,54 @@ export interface components {
             asset_value?: number | null;
             /** Tenure Months */
             tenure_months: number;
+            /**
+             * Edu Course
+             * @default
+             */
+            edu_course: string;
+            /**
+             * Edu Institute
+             * @default
+             */
+            edu_institute: string;
+            /** Edu Location */
+            edu_location?: ("India" | "Abroad") | null;
+            /**
+             * Edu Course Months
+             * @default 0
+             */
+            edu_course_months: number;
+            /**
+             * Edu Total Cost
+             * @default 0
+             */
+            edu_total_cost: number;
+            /**
+             * Edu Scholarship
+             * @default 0
+             */
+            edu_scholarship: number;
+            /**
+             * Edu Admission Letter
+             * @default false
+             */
+            edu_admission_letter: boolean;
+            /** Biz Turnover */
+            biz_turnover?: number | null;
+            /**
+             * Biz Gst Registered
+             * @default false
+             */
+            biz_gst_registered: boolean;
+            /**
+             * Biz Gst Months Filed
+             * @default 0
+             */
+            biz_gst_months_filed: number;
+            /** Biz Avg Balance */
+            biz_avg_balance?: number | null;
+            /** Biz Bounces 6M */
+            biz_bounces_6m?: number | null;
             /** Pan */
             pan: boolean;
             /**

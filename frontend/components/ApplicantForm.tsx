@@ -8,7 +8,8 @@ import { type Resolver, useForm, type UseFormRegister } from "react-hook-form";
 import { z } from "zod";
 import { type Applicant, type ApplicantInput, ApiError, useSaveApplicant } from "@/lib/api";
 import {
-  CO_RELATIONS, COLLATERAL, EMPLOYMENT, emi, ID_DOCS, INCOME_DOCS, LOAN_TYPES, MAX_FOIR, maxLtv, maxTenure, price, rateRange, STATES,
+  BUSINESS, CO_RELATIONS, COLLATERAL, EDU_GRACE_MONTHS, eduMaxLoan, EMPLOYMENT, emi, ID_DOCS, INCOME_DOCS, LOAN_TYPES, MAX_FOIR,
+  maxLtv, maxTenure, price, rateRange, STATES,
 } from "@/lib/application";
 import { money } from "@/lib/format";
 import { Button, ErrorNote } from "./ui";
@@ -25,13 +26,24 @@ const HISTORY_MONEY = [
   "sec_outstanding", "sec_sanctioned", "sec_disbursed", "sec_emi",
 ];
 const HISTORY_MONTHS = ["credit_history_months", "avg_loan_age_months"];
+const CO_COUNTS = [
+  "co_total_loans", "co_active_loans", "co_overdue_loans", "co_new_loans_6m", "co_missed_payment_loans_6m",
+  "co_late_30_12m", "co_late_90_24m", "co_written_off_settled", "co_enquiries",
+];
+const CO_MONEY = ["co_outstanding", "co_sanctioned", "co_disbursed"];
+const CO_MONTHS = ["co_credit_history_months", "co_avg_loan_age_months"];
+const EDU_FIELDS = ["edu_course", "edu_institute", "edu_location", "edu_course_months", "edu_total_cost", "edu_scholarship"];
+const BIZ_FIELDS = ["biz_turnover", "biz_gst_months_filed", "biz_avg_balance", "biz_bounces_6m"];
+const months = (list: string[]) => list.flatMap((m) => [`${m}__y`, `${m}__m`]);
 
 // Which fields each step validates before moving on.
-const CO_FIELDS = ["co_name", "co_relation", "co_occupation", "co_monthly_income", "co_existing_emi", "co_bureau_score"];
+const CO_FIELDS = ["co_name", "co_relation", "co_occupation", "co_monthly_income", "co_existing_emi", "co_bureau_score",
+  ...CO_COUNTS, ...CO_MONEY, ...months(CO_MONTHS)];
 const STEP_FIELDS: string[][] = [
   ["name_tag", "date_of_birth", "state", "city_tier", "gender", "marital_status", "dependents", "employment_type",
-    "employer_or_business", "years_in_work", "monthly_income", "has_co_applicant", ...CO_FIELDS],
-  ["loan_type", "loan_purpose", "loan_amount", "collateral_type", "asset_value", "tenure_months"],
+    "employer_or_business", "years_in_work", "monthly_income", ...BIZ_FIELDS, "has_co_applicant", ...CO_FIELDS],
+  ["loan_type", "loan_purpose", "loan_amount", "collateral_type", "asset_value", "tenure_months", ...EDU_FIELDS,
+    "edu_admission_letter"],
   ["pan_number", "aadhaar_last4", "pan"],
   ["bureau_consent", "bureau_score", "card_utilisation", ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])],
 ];
@@ -58,9 +70,10 @@ const schema = z
         ...["name_tag", "date_of_birth", "state", "city_tier", "gender", "marital_status", "dependents",
           "employment_type", "employer_or_business", "card_utilisation", ...CO_FIELDS,
           "years_in_work", "monthly_income", "loan_type", "loan_purpose", "loan_amount", "asset_value",
-          "tenure_months", "collateral_type", "pan_number", "aadhaar_last4", "bureau_score",
+          "tenure_months", "collateral_type", ...EDU_FIELDS, ...BIZ_FIELDS, "pan_number", "aadhaar_last4", "bureau_score",
           ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])].map((k) => [k, s]),
         ...["homemaker", "has_co_applicant", "pan", "aadhaar", "bureau_consent", "no_credit_history",
+          "co_pan", "co_aadhaar", "co_no_credit_history", "edu_admission_letter", "biz_gst_registered",
           ...ID_DOCS.map((d) => d.name), ...INCOME_DOCS.map((d) => d.name)].map((k) => [k, b]),
       ],
     ),
@@ -97,7 +110,25 @@ const schema = z
       if (!v.co_occupation) add("co_occupation", "Choose the occupation.");
       range("co_monthly_income", "co-applicant's monthly income", 0, 10_000_000);
       range("co_existing_emi", "co-applicant's EMIs (0 if none)", 0, 10_000_000);
-      if (v.co_bureau_score) range("co_bureau_score", "CIBIL score", 300, 900, true);
+      if (!v.co_no_credit_history) {
+        if (v.co_bureau_score) range("co_bureau_score", "CIBIL score", 300, 900, true);
+        CO_COUNTS.forEach((k) => range(k, "number", 0, 100, true));
+        CO_MONEY.forEach((k) => range(k, "amount", 0, 100_000_000));
+        for (const m of CO_MONTHS) {
+          const y = num(v[`${m}__y`] || 0);
+          const mo = num(v[`${m}__m`] || 0);
+          if (!Number.isInteger(y) || !Number.isInteger(mo) || y < 0 || mo < 0 || mo > 11)
+            add(`${m}__y`, "Enter whole years and 0–11 months.");
+        }
+        if (num(v.co_active_loans) > num(v.co_total_loans)) add("co_active_loans", "Can't be more than total accounts.");
+      }
+    }
+    const biz = BUSINESS.includes(v.employment_type as string);
+    if (biz) {
+      for (const [k, label] of [["biz_turnover", "annual turnover"], ["biz_avg_balance", "average bank balance"]])
+        if (v[k] !== "" && v[k] !== undefined) range(k, label, 0, 10_000_000_000);
+      if (v.biz_bounces_6m !== "" && v.biz_bounces_6m !== undefined) range("biz_bounces_6m", "number", 0, 100, true);
+      if (v.biz_gst_registered) range("biz_gst_months_filed", "number of months", 0, 12, true);
     }
     if (num(v.monthly_income) + (v.has_co_applicant ? num(v.co_monthly_income) || 0 : 0) <= 0)
       add("monthly_income", "Enter an income for the applicant or the co-applicant.");
@@ -106,6 +137,19 @@ const schema = z
     if (!type) add("loan_type", "Choose the loan type.");
     if (v.loan_type === "Education loan" && !v.has_co_applicant)
       add("loan_type", "Education loans need a co-applicant. Add one in step 1.");
+    if (v.loan_type === "Business loan" && (!biz || [v.biz_turnover, v.biz_avg_balance, v.biz_bounces_6m].some((x) => x === "" || x === undefined)))
+      add("loan_type", "Business loans need the business details in step 1 (business owners and professionals).");
+    if (v.loan_type === "Education loan") {
+      need("edu_course", "course");
+      need("edu_institute", "institute");
+      if (!v.edu_location) add("edu_location", "Choose where the study is.");
+      range("edu_course_months", "course length", 6, 72, true);
+      range("edu_total_cost", "total cost of the course", 1, 100_000_000);
+      if (v.edu_scholarship) range("edu_scholarship", "scholarship", 0, 100_000_000);
+      const top = eduMaxLoan(num(v.edu_total_cost), num(v.edu_scholarship) || 0, v.edu_location as string, num(v.loan_amount));
+      if (!Number.isNaN(top) && num(v.loan_amount) > top)
+        add("loan_amount", `With the student's share (margin) the loan can be at most ₹${Math.floor(top).toLocaleString("en-IN")}.`);
+    }
     range("loan_amount", "loan amount", 5000, 50_000_000);
     if (type) {
       const coll = collateralOf(v);
@@ -159,8 +203,9 @@ function defaults(a?: Applicant): Values {
     out[k] = typeof v === "boolean" ? v : v === null || v === undefined ? "" : String(v);
   }
   for (const k of ["no_credit_history", "homemaker", "has_co_applicant", "pan", "aadhaar", "bureau_consent",
+    "co_pan", "co_aadhaar", "co_no_credit_history", "edu_admission_letter", "biz_gst_registered",
     ...ID_DOCS.map((d) => d.name), ...INCOME_DOCS.map((d) => d.name)]) out[k] = Boolean(src[k] ?? false);
-  for (const m of HISTORY_MONTHS) {
+  for (const m of [...HISTORY_MONTHS, ...CO_MONTHS]) {
     const total = Number(src[m] ?? 0);
     out[`${m}__y`] = a ? String(Math.floor(total / 12)) : "";
     out[`${m}__m`] = a ? String(total % 12) : "";
@@ -193,7 +238,32 @@ function toPayload(v: Values): ApplicantInput {
           co_occupation: v.co_occupation,
           co_monthly_income: Number(v.co_monthly_income || 0),
           co_existing_emi: Number(v.co_existing_emi || 0),
-          co_bureau_score: v.co_bureau_score ? Number(v.co_bureau_score) : null,
+          co_pan: v.co_pan === true,
+          co_aadhaar: v.co_aadhaar === true,
+          co_no_credit_history: v.co_no_credit_history === true,
+          co_bureau_score: v.co_no_credit_history || !v.co_bureau_score ? null : Number(v.co_bureau_score),
+          ...Object.fromEntries([...CO_COUNTS, ...CO_MONEY].map((k) => [k, v.co_no_credit_history ? 0 : Number(v[k] || 0)])),
+          ...Object.fromEntries(CO_MONTHS.map((m) => [m, v.co_no_credit_history ? 0 : Number(v[`${m}__y`] || 0) * 12 + Number(v[`${m}__m`] || 0)])),
+        }
+      : {}),
+    ...(BUSINESS.includes(v.employment_type as string) && v.biz_turnover !== ""
+      ? {
+          biz_turnover: Number(v.biz_turnover),
+          biz_avg_balance: v.biz_avg_balance === "" ? null : Number(v.biz_avg_balance),
+          biz_bounces_6m: v.biz_bounces_6m === "" ? null : Number(v.biz_bounces_6m),
+          biz_gst_registered: v.biz_gst_registered === true,
+          biz_gst_months_filed: v.biz_gst_registered ? Number(v.biz_gst_months_filed || 0) : 0,
+        }
+      : {}),
+    ...(v.loan_type === "Education loan"
+      ? {
+          edu_course: String(v.edu_course).trim(),
+          edu_institute: String(v.edu_institute).trim(),
+          edu_location: v.edu_location,
+          edu_course_months: Number(v.edu_course_months),
+          edu_total_cost: Number(v.edu_total_cost),
+          edu_scholarship: Number(v.edu_scholarship || 0),
+          edu_admission_letter: v.edu_admission_letter === true,
         }
       : {}),
     loan_type: v.loan_type,
@@ -327,7 +397,13 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
   const rate = type ? price(v.loan_type as string, coll, score, coScore) : undefined;
   const age = ageOf(v.date_of_birth);
   const tenureMax = type && !Number.isNaN(age) ? maxTenure(v.loan_type as string, v.employment_type as string, age, coll) : undefined;
-  const newEmi = emi(amount, rate ?? 0, Number(v.tenure_months) || 0);
+  const isEdu = v.loan_type === "Education loan";
+  const moratorium = isEdu ? (Number(v.edu_course_months) || 0) + EDU_GRACE_MONTHS : 0;
+  const repayAmount = amount * (1 + ((rate ?? 0) / 100) * (moratorium / 12));
+  const newEmi = emi(repayAmount, rate ?? 0, Number(v.tenure_months) || 0);
+  const coNone = v.co_no_credit_history === true;
+  const eduTop = isEdu && Number(v.edu_total_cost)
+    ? eduMaxLoan(Number(v.edu_total_cost), Number(v.edu_scholarship) || 0, v.edu_location as string, amount) : undefined;
   const assetValue = coll && coll !== "none" ? Number(v.asset_value) || 0 : 0;
   const ltvCap = coll && coll !== "none" ? maxLtv(coll, amount) : undefined;
 
@@ -403,6 +479,25 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
                 <div className="md:col-span-2"><Tick name="homemaker" label="Homemaker" reg={reg} /></div>
               </div>
             </Section>
+            {BUSINESS.includes(v.employment_type as string) && (
+              <Section title="Business details">
+                <p className="text-[14px] text-muted">
+                  From the bank statement (last 6 months) and GST returns, shared by the applicant through an Account
+                  Aggregator. Needed for business loans; for other loans they let CreditSaathi take a second look.
+                </p>
+                <div className={grid}>
+                  <Text name="biz_turnover" label="Annual turnover" unit="₹" type="number" min={0} reg={reg} err={e("biz_turnover")} />
+                  <Text name="biz_avg_balance" label="Average bank balance" unit="₹" type="number" min={0} reg={reg}
+                    err={e("biz_avg_balance")} hint="Average of the month-end balances" />
+                  <Text name="biz_bounces_6m" label="Bounced cheques or EMIs" unit="last 6 months" type="number" min={0} reg={reg}
+                    err={e("biz_bounces_6m")} />
+                  <Tick name="biz_gst_registered" label="Registered for GST" reg={reg}>
+                    {v.biz_gst_registered && <Text name="biz_gst_months_filed" label="Months of the last 12 with GST returns filed"
+                      type="number" min={0} max={12} reg={reg} err={e("biz_gst_months_filed")} />}
+                  </Tick>
+                </div>
+              </Section>
+            )}
             <Section title="Co-applicant or guarantor">
               <Tick name="has_co_applicant" label="Add a co-applicant or guarantor" reg={reg} />
               <p className="text-[14px] text-muted">Needed for students and education loans; common for home loans. Their income counts towards affordability.</p>
@@ -414,9 +509,34 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
                   <Select name="co_occupation" label="Occupation" reg={reg} err={e("co_occupation")} options={EMPLOYMENT} />
                   <Text name="co_monthly_income" label="Monthly take-home income" unit="₹" type="number" min={0} reg={reg} err={e("co_monthly_income")} />
                   <Text name="co_existing_emi" label="EMIs they already pay each month" unit="₹" type="number" min={0} reg={reg} err={e("co_existing_emi")} />
-                  <Text name="co_bureau_score" label="Their CIBIL score" type="number" min={300} max={900} reg={reg} err={e("co_bureau_score")}
-                    hint="Leave blank if they have no score." />
+                  <Tick name="co_pan" label="PAN card" reg={reg} />
+                  <Tick name="co_aadhaar" label="Aadhaar" reg={reg} />
                 </div>
+              )}
+              {withCo && (
+                <>
+                  <h3 className="pt-2 text-[15px] font-semibold">Their credit report</h3>
+                  <p className="text-[14px] text-muted">CreditSaathi scores the co-applicant as a borrower too. If the applicant falls short, the loan can be approved on the co-applicant when their own income covers the EMIs.</p>
+                  <Tick name="co_no_credit_history" label="No credit history" reg={reg} />
+                  <div className={grid}>
+                    <Text name="co_bureau_score" label="CIBIL score" type="number" min={300} max={900} reg={reg} err={e("co_bureau_score")}
+                      disabled={coNone} hint="Leave blank if they have no score." />
+                    <Text name="co_enquiries" label="Credit enquiries" unit="last 6 months" type="number" min={0} reg={reg} err={e("co_enquiries")} disabled={coNone} />
+                    <Text name="co_total_loans" label="Accounts in total" type="number" min={0} reg={reg} err={e("co_total_loans")} disabled={coNone} />
+                    <Text name="co_active_loans" label="Accounts open now" type="number" min={0} reg={reg} err={e("co_active_loans")} disabled={coNone} />
+                    <Text name="co_overdue_loans" label="Accounts overdue now" type="number" min={0} reg={reg} err={e("co_overdue_loans")} disabled={coNone} />
+                    <Text name="co_outstanding" label="Current balance" unit="₹" type="number" min={0} reg={reg} err={e("co_outstanding")} disabled={coNone} />
+                    <Text name="co_sanctioned" label="Total sanctioned" unit="₹" type="number" min={0} reg={reg} err={e("co_sanctioned")} disabled={coNone} />
+                    <Text name="co_disbursed" label="Total disbursed" unit="₹" type="number" min={0} reg={reg} err={e("co_disbursed")} disabled={coNone} />
+                    <Text name="co_missed_payment_loans_6m" label="Accounts with missed payments" unit="last 6 months" type="number" min={0} reg={reg} err={e("co_missed_payment_loans_6m")} disabled={coNone} />
+                    <Text name="co_new_loans_6m" label="Accounts opened" unit="last 6 months" type="number" min={0} reg={reg} err={e("co_new_loans_6m")} disabled={coNone} />
+                    <Text name="co_late_30_12m" label="Payments 30+ days late" unit="last 12 months" type="number" min={0} reg={reg} err={e("co_late_30_12m")} disabled={coNone} />
+                    <Text name="co_late_90_24m" label="Payments 90+ days late" unit="last 24 months" type="number" min={0} reg={reg} err={e("co_late_90_24m")} disabled={coNone} />
+                    <Text name="co_written_off_settled" label="Accounts written off or settled" type="number" min={0} reg={reg} err={e("co_written_off_settled")} disabled={coNone} />
+                    <Duration name="co_credit_history_months" label="Age of oldest account" reg={reg} err={e("co_credit_history_months__y")} disabled={coNone} />
+                    <Duration name="co_avg_loan_age_months" label="Average account age" reg={reg} err={e("co_avg_loan_age_months__y")} disabled={coNone} />
+                  </div>
+                </>
               )}
             </Section>
           </>
@@ -437,10 +557,23 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
                 <Text name="asset_value" label={COLLATERAL[coll].valueLabel!} unit="₹" type="number" min={0} reg={reg}
                   err={e("asset_value")} hint={ltvCap ? `Lenders lend up to ${ltvCap}% of this` : undefined} />
               )}
-              <Text name="tenure_months" label="Tenure" unit="months" type="number" min={type?.tenure[0] ?? 3}
+              <Text name="tenure_months" label={isEdu ? "Repayment period" : "Tenure"} unit="months" type="number" min={type?.tenure[0] ?? 3}
                 max={tenureMax ?? 360} reg={reg} err={e("tenure_months")}
                 hint={type ? `${type.tenure[0]} to ${tenureMax ?? type.tenure[1]} months${tenureMax !== undefined && tenureMax < type.tenure[1] ? ", limited by the applicant's age" : ""}` : undefined} />
             </div>
+            {isEdu && (
+              <div className={grid}>
+                <Text name="edu_course" label="Course" reg={reg} err={e("edu_course")} placeholder="e.g. B.Tech, MBA, B.Sc Nursing" />
+                <Text name="edu_institute" label="Institute" reg={reg} err={e("edu_institute")} />
+                <Select name="edu_location" label="Where" reg={reg} err={e("edu_location")} options={[["India", "In India"], ["Abroad", "Abroad"]]} />
+                <Text name="edu_course_months" label="Course length" unit="months" type="number" min={6} max={72} reg={reg} err={e("edu_course_months")} />
+                <Text name="edu_total_cost" label="Total cost of the course" unit="₹" type="number" min={0} reg={reg}
+                  err={e("edu_total_cost")} hint="Fees, hostel, books and travel, as in the institute's fee schedule" />
+                <Text name="edu_scholarship" label="Scholarship" unit="₹" type="number" min={0} reg={reg} err={e("edu_scholarship")}
+                  hint={eduTop !== undefined ? `Loan can be up to ${money(Math.max(0, Math.floor(eduTop)))} after the student's share` : "Optional"} />
+                <div className="md:col-span-2"><Tick name="edu_admission_letter" label="Admission letter from the institute received" reg={reg} /></div>
+              </div>
+            )}
             <dl className="grid gap-4 rounded-md bg-card px-4 py-4 sm:grid-cols-4">
               <Figure label="Interest rate" value={rate ? `${rate}% a year` : "–"} />
               <Figure label="Monthly EMI" value={newEmi ? money(Math.round(newEmi)) : "–"} />
@@ -449,6 +582,12 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
               <Figure label={withCo ? "EMIs as share of combined income" : "EMIs as share of income"} value={foir ? `${foir.toFixed(0)}%` : "–"}
                 warn={foir > MAX_FOIR} />
             </dl>
+            {isEdu && moratorium > EDU_GRACE_MONTHS && (
+              <p className="text-[14px] text-muted">
+                Repayment starts after {moratorium} months (course plus one year). Simple interest until then makes the
+                amount to repay {money(Math.round(repayAmount))}; the EMI above is on that amount, over the tenure.
+              </p>
+            )}
             {range && (
               <p className="text-[14px] text-muted">
                 Rates for this loan run from {range[0]}% to {range[1]}% a year. The rate is set from the CIBIL score

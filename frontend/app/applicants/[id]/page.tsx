@@ -82,7 +82,10 @@ function TransferDetail({ transfer }: { transfer: { se_only: ModelResult; with_t
 
 function Details({ a }: { a: Applicant }) {
   const i = a.inputs as Record<string, unknown>;
-  const loan = a.loan as { emi: number; total_emi: number; foir: number; ltv: number | null; secured: boolean };
+  const loan = a.loan as {
+    emi: number; total_emi: number; foir: number; ltv: number | null; secured: boolean;
+    moratorium_months: number; repay_amount: number; co_foir: number | null;
+  };
   const ids = [
     i.pan && `PAN ${maskPan(String(i.pan_number))}`,
     i.aadhaar && `Aadhaar ending ${i.aadhaar_last4}`,
@@ -94,6 +97,10 @@ function Details({ a }: { a: Applicant }) {
   const rows: [string, React.ReactNode][] = [
     ["Loan", `${i.loan_type}${i.loan_purpose ? `: ${i.loan_purpose}` : ""}`],
     ["Amount and terms", `${money(i.loan_amount as number)} for ${i.tenure_months} months at ${i.interest_rate}% a year`],
+    ...(i.loan_type === "Education loan"
+      ? [["Course", `${i.edu_course} at ${i.edu_institute} (${i.edu_location === "Abroad" ? "abroad" : "in India"}), ${i.edu_course_months} months; total cost ${money(i.edu_total_cost as number)}${Number(i.edu_scholarship) ? `, scholarship ${money(i.edu_scholarship as number)}` : ""}; admission letter ${i.edu_admission_letter ? "received" : "not received"}`],
+         ["Repayment starts", `After ${loan.moratorium_months} months (course plus one year); ${money(loan.repay_amount)} to repay with interest up to then`]] as [string, string][]
+      : []),
     ["Monthly EMI", `${money(loan.emi)} (all EMIs ${money(loan.total_emi)}, ${loan.foir.toFixed(0)}% of ${i.has_co_applicant ? "combined " : ""}income)`],
     ["Security", loan.secured
       ? `${COLLATERAL[String(i.collateral_type)]?.label ?? "Collateral"}, worth ${money(i.asset_value as number)} (${loan.ltv?.toFixed(1)}% loan-to-value)`
@@ -102,7 +109,10 @@ function Details({ a }: { a: Applicant }) {
     ["Work", `${i.employment_type}${i.employer_or_business ? `, ${i.employer_or_business}` : ""}, ${i.years_in_work} years`],
     ["Monthly take-home income", money(i.monthly_income as number)],
     ...(i.has_co_applicant
-      ? [["Co-applicant", `${i.co_name} (${String(i.co_relation).toLowerCase()}), ${String(i.co_occupation).toLowerCase()}, ${money(i.co_monthly_income as number)} a month, EMIs ${money(i.co_existing_emi as number)}, CIBIL ${i.co_bureau_score ?? "none"}`] as [string, string]]
+      ? [["Co-applicant", `${i.co_name} (${String(i.co_relation).toLowerCase()}), ${String(i.co_occupation).toLowerCase()}, ${money(i.co_monthly_income as number)} a month, EMIs ${money(i.co_existing_emi as number)}, CIBIL ${i.co_no_credit_history ? "no credit history" : i.co_bureau_score ?? "none"}${loan.co_foir != null ? `; this EMI plus theirs is ${loan.co_foir.toFixed(0)}% of their income` : ""}`] as [string, string]]
+      : []),
+    ...(i.biz_turnover != null
+      ? [["Business (bank statement and GST)", `Turnover ${money(i.biz_turnover as number)} a year; average balance ${money(i.biz_avg_balance as number)}; ${i.biz_bounces_6m} bounced payment(s) in 6 months; ${i.biz_gst_registered ? `GST returns filed ${i.biz_gst_months_filed} of 12 months` : "not GST-registered"}`] as [string, string]]
       : []),
     ["Identity and address proof", ids.join(", ") || "None"],
     ["Income proof", income.join(", ") || "None"],

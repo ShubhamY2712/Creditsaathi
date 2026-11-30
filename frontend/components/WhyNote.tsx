@@ -32,6 +32,13 @@ export default function WhyNote({ system, approved, why }: { system: string; app
         <>
           <Reasons title="What raised the score" items={why.raised_score} tone="text-approved" />
           <Reasons title="What lowered it" items={why.lowered_score} tone="text-declined" />
+          {why.co_applicant && (
+            <p className="mt-3 text-[15px]">
+              Co-applicant scored as a borrower: <span className="tabular font-medium">{why.co_applicant.score}</span>
+              {why.co_applicant.approved ? " (clears the line)" : " (below the line)"}
+            </p>
+          )}
+          {why.cash_flow && <p className="mt-2 text-[15px] text-muted">{why.cash_flow}</p>}
         </>
       )}
     </div>

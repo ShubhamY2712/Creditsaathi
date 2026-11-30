@@ -6,7 +6,10 @@ import type { components } from "./api-types";
 export type Applicant = components["schemas"]["ApplicantOut"];
 export type ApplicantInput = components["schemas"]["ApplicantIn"];
 
-export type Why = { summary: string; raised_score: string[]; lowered_score: string[]; text: string };
+export type Why = {
+  summary: string; raised_score: string[]; lowered_score: string[]; text: string;
+  co_applicant?: { score: number; approved: boolean }; cash_flow?: string;
+};
 export type ModelResult = { pd?: number; score: number; approved: boolean; why: Why };
 
 export type Overview = {

@@ -87,7 +87,11 @@ STUDENT = {**MEENA, "name_tag": "Test - Student", "date_of_birth": "2004-01-01",
            "tenure_months": 84, "collateral_type": "none", "asset_value": None, "no_credit_history": True, "bureau_score": None,
            "has_co_applicant": True, "co_name": "Parent", "co_relation": "Parent",
            "co_occupation": "Salaried - government", "co_monthly_income": 90000, "co_existing_emi": 5000,
-           "co_bureau_score": 760}
+           "co_bureau_score": 760, "co_pan": True, "co_aadhaar": True, "co_total_loans": 4, "co_active_loans": 1,
+           "co_outstanding": 150000, "co_sanctioned": 900000, "co_disbursed": 880000, "co_credit_history_months": 140,
+           "co_avg_loan_age_months": 60, "co_enquiries": 1,
+           "edu_course": "M.Tech", "edu_institute": "NIT Bhopal", "edu_location": "India", "edu_course_months": 24,
+           "edu_total_cost": 700000, "edu_admission_letter": True}
 
 
 def test_student_needs_co_applicant_and_incomes_combine(client):
@@ -97,7 +101,53 @@ def test_student_needs_co_applicant_and_incomes_combine(client):
     # EMI on 6 lakh, 84 months, 10.5% plus the parent's 5,000 EMI, over the parent's 90,000 income
     assert a["loan"]["foir"] == pytest.approx((a["loan"]["emi"] + 5000) / 90000 * 100, abs=0.1)
     assert a["traditional"]["approved"] and "co-applicant's score 760" in a["traditional"]["why"]
+    # Repayment starts after the course plus a year; that interest is added to what is repaid
+    assert a["loan"]["moratorium_months"] == 36 and a["loan"]["repay_amount"] > 600000
+    # The model scores the parent too, and CreditSaathi can lend on them
+    co = a["creditsaathi"]["why"]["co_applicant"]
+    assert co["score"] >= 760 and a["creditsaathi"]["approved"] and "co-applicant" in a["creditsaathi"]["why"]["summary"]
     assert {"Tier 2 city", "Single"} <= set(a["groups"])
+
+
+def test_education_rules(client):
+    # Above Rs 4 lakh the student pays 5% of the cost in India: 7 lakh cost -> at most 6.65 lakh
+    r = client.post("/applicants", json={**STUDENT, "loan_amount": 690000})
+    assert r.status_code == 422 and "at most Rs 665,000" in r.json()["detail"][0]["message"]
+    a = client.post("/applicants", json={**STUDENT, "edu_admission_letter": False}).json()
+    assert not a["traditional"]["approved"] and not a["creditsaathi"]["approved"]
+    assert "admission letter" in a["traditional"]["why"]
+
+
+def test_co_applicant_must_carry_the_loan_alone(client):
+    a = client.post("/applicants", json={**STUDENT, "co_monthly_income": 14000, "monthly_income": 30000}).json()
+    assert a["loan"]["co_foir"] > 50
+    assert not a["traditional"]["approved"] and not a["creditsaathi"]["approved"]
+
+
+BIZ = {**RAVI, "name_tag": "Test - Shop", "loan_type": "Business loan", "loan_amount": 200000, "collateral_type": "none",
+       "asset_value": None, "tenure_months": 36, "years_in_work": 2, "monthly_income": 60000,
+       "biz_turnover": 2400000, "biz_gst_registered": True, "biz_gst_months_filed": 12, "biz_avg_balance": 45000,
+       "biz_bounces_6m": 0, "no_credit_history": False, "bureau_score": 760, "pri_total_loans": 1,
+       "pri_sanctioned": 100000, "pri_disbursed": 100000, "credit_history_months": 30, "avg_loan_age_months": 20}
+
+
+def test_business_loan_bank_rules(client):
+    r = client.post("/applicants", json={**BIZ, "biz_turnover": None})
+    assert r.status_code == 422 and "turnover" in r.json()["detail"][0]["message"]
+    a = client.post("/applicants", json=BIZ).json()
+    assert not a["traditional"]["approved"]
+    assert "business running 2 year(s)" in a["traditional"]["why"] and "income tax returns" in a["traditional"]["why"]
+
+
+def test_cash_flow_route(client):
+    # Score 732: below the line of 760, above the cash-flow guardrail of 720
+    a = client.post("/applicants", json=BIZ).json()
+    assert a["creditsaathi"]["score"] == 732 and a["creditsaathi"]["approved"]
+    assert a["creditsaathi"]["why"]["summary"].startswith("Approved on cash flow")
+    b = client.post("/applicants", json={**BIZ, "biz_bounces_6m": 2}).json()
+    assert not b["creditsaathi"]["approved"] and "2 bounced payment(s)" in b["creditsaathi"]["why"]["cash_flow"]
+    c = client.post("/applicants", json={**BIZ, "enquiries": 3}).json()
+    assert c["creditsaathi"]["score"] < 720 and not c["creditsaathi"]["approved"]
 
 
 @pytest.mark.parametrize("change", [

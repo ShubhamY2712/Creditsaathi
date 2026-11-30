@@ -124,6 +124,26 @@ HISTORY_FIELDS = (
     "avg_loan_age_months", "credit_history_months", "enquiries",
 )
 
+CO_HISTORY = (
+    "co_total_loans", "co_active_loans", "co_overdue_loans", "co_outstanding", "co_sanctioned", "co_disbursed",
+    "co_new_loans_6m", "co_missed_payment_loans_6m", "co_late_30_12m", "co_late_90_24m", "co_written_off_settled",
+    "co_avg_loan_age_months", "co_credit_history_months", "co_enquiries",
+)
+
+# Business loans. Banks usually ask for 3 years in business and 2 years of ITR (Bajaj Finance, IDFC First,
+# Shriram Finance). CreditSaathi's cash-flow route reads bank statements and GST returns shared through the
+# Account Aggregator (RBI added GSTN as a data provider in Nov 2022). Its thresholds are ours, set strict:
+BANK_MIN_BUSINESS_YEARS = 3
+CF_MIN_BUSINESS_YEARS = 2   # the lowest vintage published lenders accept (IndiaFilings: "at least 2 years")
+CF_MIN_SCORE = 720          # guardrail: a cash-flow approval still needs a model score within 40 points of the line
+BUSINESS = ("Self-employed - business owner", "Self-employed - professional")
+
+# Education loans (IBA model scheme): no margin up to Rs 4 lakh, then 5% in India / 15% abroad; repayment
+# starts after the course plus one year, and interest during that time is simple interest.
+EDU_NO_MARGIN_UP_TO = 400_000
+EDU_MARGIN = {"India": 0.05, "Abroad": 0.15}
+EDU_GRACE_MONTHS = 12
+
 MAX_FOIR = 50.0  # share of take-home income that all EMIs may take
 TRAD_MAX_LATE_30 = 1  # Traditional declines from the second 30+ days late payment in 12 months
 
@@ -135,17 +155,35 @@ def emi(principal, annual_rate, months):
     return principal * r * (1 + r) ** months / ((1 + r) ** months - 1)
 
 
+def edu_max_loan(total_cost, scholarship, location, amount):
+    """Largest education loan: the course cost less the student's share (margin); a scholarship counts
+    towards that share."""
+    margin = 0 if amount <= EDU_NO_MARGIN_UP_TO else EDU_MARGIN.get(location, 0) * total_cost
+    return total_cost - max(margin, scholarship)
+
+
+def moratorium_months(a):
+    return a.get("edu_course_months", 0) + EDU_GRACE_MONTHS if a["loan_type"] == "Education loan" else 0
+
+
 def loan_figures(a):
     """EMI, total EMIs after this loan, FOIR (% of income) and LTV, rounded for display.
-    With a co-applicant, banks add both incomes and both sets of EMIs."""
-    new_emi = emi(a["loan_amount"], a["interest_rate"], a["tenure_months"])
+    With a co-applicant, banks add both incomes and both sets of EMIs. Education loans add the simple
+    interest of the moratorium to the amount repaid."""
+    mor = moratorium_months(a)
+    principal = a["loan_amount"] * (1 + a["interest_rate"] / 100 * mor / 12)
+    new_emi = emi(principal, a["interest_rate"], a["tenure_months"])
     existing = (0 if a["no_credit_history"] else a["pri_emi"]) + a.get("co_existing_emi", 0)
     income = a["monthly_income"] + a.get("co_monthly_income", 0)
     foir = (existing + new_emi) / income * 100 if income else 999.0
     secured = bool(a.get("asset_value"))
     ltv = a["loan_amount"] / a["asset_value"] * 100 if secured else None
+    co_income = a.get("co_monthly_income", 0)
+    co_foir = (a.get("co_existing_emi", 0) + new_emi) / co_income * 100 if co_income else None
     return {"emi": round(new_emi), "total_emi": round(existing + new_emi), "foir": round(foir, 1),
-            "ltv": round(ltv, 1) if ltv is not None else None, "secured": secured}
+            "ltv": round(ltv, 1) if ltv is not None else None, "secured": secured,
+            "moratorium_months": mor, "repay_amount": round(principal),
+            "co_foir": round(co_foir, 1) if co_foir is not None else None}
 
 
 def model_form(a):
@@ -161,6 +199,27 @@ def model_form(a):
     }
     for f in HISTORY_FIELDS:
         form[f] = 0 if a["no_credit_history"] else a[f]
+    return form
+
+
+def co_model_form(a):
+    """The co-applicant as the model sees a borrower: their own documents and credit report, this loan."""
+    none = a["co_no_credit_history"]
+    form = {
+        "name_tag": a["co_name"], "date_of_birth": a["date_of_birth"], "state": a["state"], "gender": a["gender"],
+        "homemaker": False, "employment_type": EMPLOYMENT[a["co_occupation"]],
+        "loan_amount": a["loan_amount"], "asset_cost": a["asset_value"] or a["loan_amount"],
+        "aadhaar": a["co_aadhaar"], "pan": a["co_pan"], "voter_id": False, "driving_licence": False, "passport": False,
+        "no_credit_history": none, "bureau_score": a["co_bureau_score"],
+    }
+    co = {"pri_total_loans": "co_total_loans", "pri_active_loans": "co_active_loans",
+          "pri_overdue_loans": "co_overdue_loans", "pri_outstanding": "co_outstanding",
+          "pri_sanctioned": "co_sanctioned", "pri_disbursed": "co_disbursed", "pri_emi": "co_existing_emi",
+          "new_loans_6m": "co_new_loans_6m", "missed_payment_loans_6m": "co_missed_payment_loans_6m",
+          "avg_loan_age_months": "co_avg_loan_age_months", "credit_history_months": "co_credit_history_months",
+          "enquiries": "co_enquiries"}
+    for f in HISTORY_FIELDS:
+        form[f] = 0 if none or f not in co else a[co[f]]
     return form
 
 
@@ -190,35 +249,84 @@ def reword_why(why, collateral):
     return out
 
 
-def _bank_checks(a, fig, traditional):
-    """Reasons a lender declines regardless of score. Traditional adds stricter bureau rules."""
+def _bureau_fails(no_history, written_off, late_90, late_30, traditional, whose=""):
+    """whose: "" for the applicant, "the co-applicant's " for the co-applicant."""
+    on = f" on {whose}credit report" if whose else " on the credit report"
+    tag = f" ({whose.strip()} report)" if whose else ""
     fails = []
-    if not a["no_credit_history"] and a["written_off_settled"] > 0:
-        fails.append(f"{a['written_off_settled']} account(s) written off or settled on the credit report")
-    if fig["foir"] > MAX_FOIR:
-        fails.append(f"all EMIs would take {fig['foir']:.0f}% of monthly income (limit {MAX_FOIR:.0f}%)")
-    if traditional:
-        if not any(a[d] for d in INCOME_DOCS):
-            fails.append("no income proof (salary slips, Form 16, ITR or bank statement)")
-        if not a["no_credit_history"]:
-            if a["late_90_24m"] > 0:
-                fails.append("a payment 90+ days late in the last 24 months")
-            if a["late_30_12m"] > TRAD_MAX_LATE_30:
-                fails.append(f"{a['late_30_12m']} payments 30+ days late in the last 12 months")
+    if not no_history and written_off > 0:
+        fails.append(f"{written_off} account(s) written off or settled{on}")
+    if traditional and not no_history:
+        if late_90 > 0:
+            fails.append(f"a payment 90+ days late in the last 24 months{tag}")
+        if late_30 > TRAD_MAX_LATE_30:
+            fails.append(f"{late_30} payments 30+ days late in the last 12 months{tag}")
     return fails
 
 
-def apply_policy(a, result):
-    """Combine model output with bank checks. Returns traditional, creditsaathi, transfer and loan figures."""
+def _bank_checks(a, fig, traditional):
+    """Reasons a lender declines regardless of score. Traditional adds stricter bureau and business rules."""
+    fails = _bureau_fails(a["no_credit_history"], a["written_off_settled"], a["late_90_24m"], a["late_30_12m"],
+                          traditional)
+    if fig["foir"] > MAX_FOIR:
+        fails.append(f"all EMIs would take {fig['foir']:.0f}% of monthly income (limit {MAX_FOIR:.0f}%)")
+    if a["loan_type"] == "Education loan" and not a.get("edu_admission_letter"):
+        fails.append("no admission letter from the institute")
+    if traditional:
+        if not any(a[d] for d in INCOME_DOCS):
+            fails.append("no income proof (salary slips, Form 16, ITR or bank statement)")
+        if a["loan_type"] == "Business loan":
+            if a["years_in_work"] < BANK_MIN_BUSINESS_YEARS:
+                fails.append(f"business running {a['years_in_work']} year(s); banks usually ask for "
+                             f"{BANK_MIN_BUSINESS_YEARS}")
+            if not a["itr"]:
+                fails.append("no income tax returns for the last 2 years")
+    return fails
+
+
+def _co_can_carry(a, fig, traditional):
+    """Can the co-applicant repay alone? Their own income must cover their EMIs plus this one, and their
+    credit report must pass the same bureau checks as the applicant's."""
+    if not a.get("has_co_applicant") or fig["co_foir"] is None or fig["co_foir"] > MAX_FOIR:
+        return False
+    return not _bureau_fails(a["co_no_credit_history"], a["co_written_off_settled"], a["co_late_90_24m"],
+                             a["co_late_30_12m"], traditional)
+
+
+def cash_flow_ok(a, fig, score):
+    """CreditSaathi's second look for business owners and professionals, from consented bank and GST data."""
+    if a["employment_type"] not in BUSINESS or a.get("biz_bounces_6m") is None or a.get("biz_avg_balance") is None:
+        return None
+    reasons = []
+    if score < CF_MIN_SCORE:
+        reasons.append(f"score below {CF_MIN_SCORE}")
+    if a["years_in_work"] < CF_MIN_BUSINESS_YEARS:
+        reasons.append(f"business under {CF_MIN_BUSINESS_YEARS} years old")
+    if not a["bank_statement"]:
+        reasons.append("no bank statement")
+    if a["biz_bounces_6m"] > 0:
+        reasons.append(f"{a['biz_bounces_6m']} bounced payment(s) in 6 months")
+    if a["biz_avg_balance"] < fig["emi"]:
+        reasons.append("average bank balance below the new EMI")
+    if a.get("biz_gst_registered") and a.get("biz_gst_months_filed", 0) < 12:
+        reasons.append(f"GST returns filed for {a['biz_gst_months_filed']} of 12 months")
+    return reasons
+
+
+def apply_policy(a, result, co_result=None):
+    """Combine model output with bank checks. Returns traditional, creditsaathi, transfer and loan figures.
+    co_result is the co-applicant scored as a borrower; both systems may lend on a co-applicant who passes
+    that system's own rule and can repay alone."""
     fig = loan_figures(a)
     collateral = a.get("collateral_type") or "none"
 
     trad = result["traditional"]
-    co_score = a.get("co_bureau_score")
-    if not trad["approved"] and a["bureau_score"] is None and co_score and co_score >= 700:
-        # Banks lend to thin-file students and first-time borrowers on the co-applicant's record.
+    if not trad["approved"] and co_result and co_result["traditional"]["approved"] and _co_can_carry(a, fig, True):
+        co_score = a.get("co_bureau_score")
+        basis = f"score {co_score} is at or above 700" if co_score else "is salaried with a PAN"
         trad = {"approved": True,
-                "why": f"Approved: no bureau score of their own, but the co-applicant's score {co_score} is at or above 700."}
+                "why": f"Approved on the co-applicant: the applicant doesn't pass the score rule, but the co-applicant's "
+                       f"{basis} and their own income covers the EMIs ({fig['co_foir']:.0f}%)."}
     trad_fails = _bank_checks(a, fig, traditional=True)
     if trad["approved"] and trad_fails:
         trad = {"approved": False, "why": "Declined: " + "; ".join(trad_fails) + "."}
@@ -236,6 +344,21 @@ def apply_policy(a, result):
         return {**r, "why": why}
 
     cs = model_decision(result["creditsaathi"])
+    if co_result:
+        co = co_result["creditsaathi"]
+        cs["why"]["co_applicant"] = {"score": co["score"], "approved": co["approved"]}
+        if not cs["approved"] and not cs_fails and co["approved"] and _co_can_carry(a, fig, False):
+            cs = {**cs, "approved": True, "why": {**cs["why"], "summary": (
+                f"Approved on the co-applicant: the applicant's score {cs['score']} is below the line, but the "
+                f"co-applicant scores {co['score']} and their own income covers the EMIs ({fig['co_foir']:.0f}%).")}}
+    if not cs["approved"] and not cs_fails:
+        cf = cash_flow_ok(a, fig, cs["score"])
+        if cf == []:
+            cs = {**cs, "approved": True, "why": {**cs["why"], "summary": (
+                f"Approved on cash flow: score {cs['score']} is below the line of 760 but at or above {CF_MIN_SCORE}, and the "
+                f"bank statement and GST returns show no bounced payments, a balance above the EMI and regular filing.")}}
+        elif cf:
+            cs["why"]["cash_flow"] = "Cash-flow check not met: " + "; ".join(cf) + "."
     transfer = result["transfer"]
     if transfer:
         transfer = {k: model_decision(v) for k, v in transfer.items()}

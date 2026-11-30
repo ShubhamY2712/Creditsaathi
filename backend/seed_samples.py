@@ -153,16 +153,32 @@ def from_dataset(r):
     if income > 150000:
         docs.add("passport")
 
-    co = {}
+    co, edu, biz = {}, {}, {}
+    amount = num(r["loan_amount_requested_inr"])
     if loan_type == "Education loan":
+        # derived: a salaried parent with a clean, ordinary credit report
+        co_income = round(income * 1.2, -2)
         co = {"has_co_applicant": True, "co_name": f"{pick(FIRST['Male'], key + 'p')} {surname}", "co_relation": "Parent",
-              "co_occupation": "Salaried - government", "co_monthly_income": round(income * 1.2, -2),
-              "co_existing_emi": 0, "co_bureau_score": 745}
+              "co_occupation": "Salaried - government", "co_monthly_income": co_income, "co_existing_emi": 0,
+              "co_bureau_score": 745, "co_pan": True, "co_aadhaar": True, "co_total_loans": 3, "co_active_loans": 0,
+              "co_sanctioned": round(co_income * 8, -4), "co_disbursed": round(co_income * 8, -4),
+              "co_credit_history_months": 132, "co_avg_loan_age_months": 50, "co_enquiries": 1}
+        edu = {"edu_course": "MBA", "edu_institute": pick(["Symbiosis Institute, Pune", "IMT Nagpur", "Christ University"], key),
+               "edu_location": "India", "edu_course_months": 24, "edu_admission_letter": True,
+               "edu_total_cost": round(amount / 0.95 if amount > 400000 else amount * 1.1, -3) + 1000}
     elif loan_type == "Loan against property" and married:
+        # derived: the spouse co-owns the house and has no credit history of their own
         co = {"has_co_applicant": True, "co_name": f"{pick(FIRST['Female' if gender == 'Man' else 'Male'], key + 's')} {surname}",
               "co_relation": "Spouse", "co_occupation": "Homemaker" if gender == "Man" else "Salaried - private company",
               "co_monthly_income": 0 if gender == "Man" else round(income * 0.6, -2), "co_existing_emi": 0,
-              "co_bureau_score": None}
+              "co_bureau_score": None, "co_pan": gender != "Man", "co_aadhaar": True, "co_no_credit_history": True}
+    if emp in ("Business Owner", "Self-Employed Professional"):
+        # derived: turnover from income at a 15% (shop) or 50% (professional) margin; GST registration above the
+        # Rs 40 lakh / Rs 20 lakh thresholds; bounces and GST gaps follow the late payments in the dataset.
+        turnover = round(income * 12 / (0.15 if emp == "Business Owner" else 0.5), -4)
+        gst = turnover > (4_000_000 if emp == "Business Owner" else 2_000_000)
+        biz = {"biz_turnover": turnover, "biz_gst_registered": gst, "biz_gst_months_filed": (12 if late < 3 else 9) if gst else 0,
+               "biz_avg_balance": round(income * 0.6, -3), "biz_bounces_6m": late // 2}
 
     return {
         "name_tag": f"{first} {surname}",
@@ -171,9 +187,9 @@ def from_dataset(r):
         "dependents": (1 + sum(map(ord, key)) % 3) if married else (sum(map(ord, key)) % 2 if r["marital_status"] != "Single" else 0),
         "homemaker": False, "employment_type": EMPLOYMENT[emp], "employer_or_business": pick(EMPLOYER[emp], key),
         "years_in_work": max(1, min(age - 20, round(vintage))), "monthly_income": income,
-        **co,
+        **co, **biz,
         "loan_type": loan_type, "loan_purpose": purpose, "loan_amount": num(r["loan_amount_requested_inr"]),
-        "collateral_type": collateral, "asset_value": asset, "tenure_months": tenure,
+        "collateral_type": collateral, "asset_value": asset, "tenure_months": tenure, **edu,
         "pan": True, "pan_number": pan_for(key, surname), "aadhaar": True, "aadhaar_last4": f"{sum(map(ord, key)) * 37 % 10000:04d}",
         **{d: d in docs for d in ("voter_id", "driving_licence", "passport", "salary_slips", "form_16", "itr",
                                   "bank_statement", "gst_or_udyam")},
@@ -191,7 +207,8 @@ def from_dataset(r):
 
 
 def extra(name, dob, gender, state, tier, marital, dependents, work, employer, years, income, loan_type, purpose,
-          amount, collateral, asset, tenure, docs, pan_number="", aadhaar4="", homemaker=False, report=None, co=None):
+          amount, collateral, asset, tenure, docs, pan_number="", aadhaar4="", homemaker=False, report=None, co=None,
+          more=None):
     return {"name_tag": name, "date_of_birth": dob, "state": state, "city_tier": tier, "gender": gender,
             "marital_status": marital, "dependents": dependents, "homemaker": homemaker, "employment_type": work,
             "employer_or_business": employer, "years_in_work": years, "monthly_income": income, **(co or {}),
@@ -201,7 +218,7 @@ def extra(name, dob, gender, state, tier, marital, dependents, work, employer, y
             "aadhaar": "aadhaar" in docs, "aadhaar_last4": aadhaar4,
             **{d: d in docs for d in ("voter_id", "driving_licence", "passport", "salary_slips", "form_16", "itr",
                                       "bank_statement", "gst_or_udyam")},
-            "bureau_consent": True, **(report or {"no_credit_history": True, "bureau_score": None})}
+            "bureau_consent": True, **(report or {"no_credit_history": True, "bureau_score": None}), **(more or {})}
 
 
 def report(score, **fields):
@@ -212,7 +229,8 @@ def report(score, **fields):
 EXTRAS = [
     extra("Ravi Kulkarni", "2000-03-14", "Man", "Maharashtra", "Tier 2", "Single", 0, "Self-employed - business owner",
           "Mobile repair shop", 4, 28000, "Two-wheeler loan", "Scooter for doorstep repairs", 60000, "vehicle_2w", 80000, 24,
-          ["pan", "aadhaar", "driving_licence", "bank_statement"], "BQKPK4821L", "4821"),
+          ["pan", "aadhaar", "driving_licence", "bank_statement"], "BQKPK4821L", "4821",
+          more={"biz_turnover": 900000, "biz_avg_balance": 15000, "biz_bounces_6m": 0}),
     extra("Deepak Verma", "2003-08-21", "Man", "Delhi", "Tier 1", "Single", 0, "Gig or daily-wage worker",
           "Food delivery partner", 2, 24000, "Two-wheeler loan", "Bike for delivery work", 72000, "vehicle_2w", 85000, 24,
           ["aadhaar", "driving_licence", "bank_statement"], aadhaar4="6075"),
@@ -237,13 +255,18 @@ EXTRAS = [
           ["pan", "aadhaar", "itr", "bank_statement"], "CPGPG3381M", "9915",
           co={"has_co_applicant": True, "co_name": "Ramesh Gupta", "co_relation": "Parent",
               "co_occupation": "Self-employed - business owner", "co_monthly_income": 55000, "co_existing_emi": 4000,
-              "co_bureau_score": 731}),
+              "co_bureau_score": 731, "co_pan": True, "co_aadhaar": True, "co_total_loans": 3, "co_active_loans": 1,
+              "co_outstanding": 120000, "co_sanctioned": 500000, "co_disbursed": 490000, "co_credit_history_months": 150,
+              "co_avg_loan_age_months": 60, "co_enquiries": 1},
+          more={"edu_course": "M.Tech", "edu_institute": "MANIT Bhopal", "edu_location": "India", "edu_course_months": 24,
+                "edu_total_cost": 500000, "edu_admission_letter": True}),
     extra("Rahul Mehta", "1984-10-05", "Man", "Madhya Pradesh", "Tier 2", "Married", 2, "Salaried - government",
           "State electricity board", 12, 110000, "Home loan", "2BHK flat in Indore", 2500000, "home", 4000000, 240,
           ["pan", "aadhaar", "passport", "salary_slips", "form_16", "itr"], "JKMPM1199A", "2204",
           co={"has_co_applicant": True, "co_name": "Shalini Mehta", "co_relation": "Spouse",
               "co_occupation": "Salaried - private company", "co_monthly_income": 48000, "co_existing_emi": 0,
-              "co_bureau_score": 768},
+              "co_bureau_score": 768, "co_pan": True, "co_aadhaar": True, "co_total_loans": 2, "co_sanctioned": 300000,
+              "co_disbursed": 300000, "co_credit_history_months": 96, "co_avg_loan_age_months": 40},
           report=report(781, pri_total_loans=5, pri_active_loans=1, pri_outstanding=140000, pri_sanctioned=900000,
                         pri_disbursed=880000, pri_emi=9200, avg_loan_age_months=44, credit_history_months=118,
                         enquiries=1, card_utilisation=22)),
@@ -270,10 +293,12 @@ EXTRAS = [
           12, ["aadhaar", "voter_id", "bank_statement"], aadhaar4="4127", homemaker=True),
     extra("Imran Shaikh", "1997-12-02", "Man", "Gujarat", "Tier 2", "Married", 1, "Self-employed - business owner",
           "Tea stall near the bus depot", 5, 22000, "Gold loan", "Second stall and a new counter", 80000, "gold",
-          110000, 12, ["pan", "aadhaar", "bank_statement", "gst_or_udyam"], "DISPS7710C", "2289"),
+          110000, 12, ["pan", "aadhaar", "bank_statement", "gst_or_udyam"], "DISPS7710C", "2289",
+          more={"biz_turnover": 720000, "biz_avg_balance": 9000, "biz_bounces_6m": 0}),
     extra("Harpreet Kaur", "1995-06-14", "Woman", "Punjab", "Tier 2", "Single", 0, "Self-employed - professional",
           "Beauty parlour", 4, 30000, "Personal loan", "New salon chairs and equipment", 150000, "fd", 200000, 24,
-          ["pan", "aadhaar", "itr", "bank_statement"], "CHKPK3302R", "6610"),
+          ["pan", "aadhaar", "itr", "bank_statement"], "CHKPK3302R", "6610",
+          more={"biz_turnover": 1000000, "biz_avg_balance": 25000, "biz_bounces_6m": 0}),
     extra("Ganesh Gowda", "1976-02-25", "Man", "Karnataka", "Tier 3", "Married", 2, "Farmer", "Areca nut plantation",
           25, 18000, "Two-wheeler loan", "Motorcycle for the farm", 70000, "vehicle_2w", 85000, 24,
           ["aadhaar", "voter_id", "driving_licence", "bank_statement"], aadhaar4="8395"),

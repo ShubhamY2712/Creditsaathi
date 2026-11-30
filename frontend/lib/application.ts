@@ -107,6 +107,16 @@ export const STATES = [
 
 export const MAX_FOIR = 50;
 
+// Education loans (IBA model scheme): no margin up to ₹4 lakh, then 5% in India / 15% abroad; a scholarship
+// counts towards it. Repayment starts after the course plus one year, with simple interest until then.
+export const EDU_GRACE_MONTHS = 12;
+export function eduMaxLoan(totalCost: number, scholarship: number, location: string, amount: number) {
+  const margin = amount <= 400_000 ? 0 : (location === "Abroad" ? 0.15 : location === "India" ? 0.05 : 0) * totalCost;
+  return totalCost - Math.max(margin, scholarship);
+}
+
+export const BUSINESS = ["Self-employed - business owner", "Self-employed - professional"];
+
 export function emi(principal: number, annualRate: number, months: number) {
   const r = annualRate / 12 / 100;
   if (!principal || !months) return 0;

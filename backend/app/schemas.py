@@ -5,7 +5,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .application import C, CO_RELATIONS, EMPLOYMENT, LOAN_TYPES, max_ltv, max_tenure
+from .application import C, CO_HISTORY, CO_RELATIONS, EMPLOYMENT, LOAN_TYPES, edu_max_loan, max_ltv, max_tenure
 
 AUDIT_FIELDS = ("date_of_birth", "state", "gender", "homemaker", "marital_status", "dependents", "city_tier")
 PAN_RE = re.compile(r"^[A-Z]{3}[ABCFGHLJPTK][A-Z]\d{4}[A-Z]$")  # 4th letter = holder type (P = person)
@@ -40,6 +40,24 @@ class ApplicantIn(BaseModel):
     co_monthly_income: float = Field(default=0, ge=0, le=10_000_000)
     co_existing_emi: float = Field(default=0, ge=0, le=10_000_000)
     co_bureau_score: Optional[int] = Field(default=None, ge=300, le=900)
+    # Co-applicant's KYC and credit report: the model scores them as a borrower too
+    co_pan: bool = False
+    co_aadhaar: bool = False
+    co_no_credit_history: bool = False
+    co_total_loans: int = Count
+    co_active_loans: int = Count
+    co_overdue_loans: int = Count
+    co_outstanding: float = Money
+    co_sanctioned: float = Money
+    co_disbursed: float = Money
+    co_new_loans_6m: int = Count
+    co_missed_payment_loans_6m: int = Count
+    co_late_30_12m: int = Count
+    co_late_90_24m: int = Count
+    co_written_off_settled: int = Count
+    co_avg_loan_age_months: int = Field(default=0, ge=0, le=600)
+    co_credit_history_months: int = Field(default=0, ge=0, le=900)
+    co_enquiries: int = Count
 
     # Step 2: loan
     loan_type: LoanType
@@ -48,6 +66,23 @@ class ApplicantIn(BaseModel):
     collateral_type: str = "none"
     asset_value: Optional[float] = Field(default=None, gt=0, le=200_000_000)
     tenure_months: int = Field(ge=3, le=360)
+
+    # Education loans (IBA model scheme)
+    edu_course: str = Field(default="", max_length=120)
+    edu_institute: str = Field(default="", max_length=160)
+    edu_location: Optional[Literal["India", "Abroad"]] = None
+    edu_course_months: int = Field(default=0, ge=0, le=72)
+    edu_total_cost: float = Field(default=0, ge=0, le=100_000_000)
+    edu_scholarship: float = Field(default=0, ge=0, le=100_000_000)
+    edu_admission_letter: bool = False
+
+    # Business details, for business owners and professionals (read from bank statements and GST returns
+    # shared through the Account Aggregator, with consent)
+    biz_turnover: Optional[float] = Field(default=None, ge=0, le=10_000_000_000)
+    biz_gst_registered: bool = False
+    biz_gst_months_filed: int = Field(default=0, ge=0, le=12)
+    biz_avg_balance: Optional[float] = Field(default=None, ge=0, le=1_000_000_000)
+    biz_bounces_6m: Optional[int] = Field(default=None, ge=0, le=100)
 
     # Step 3: KYC and income documents
     pan: bool
@@ -125,10 +160,19 @@ class ApplicantIn(BaseModel):
         if self.has_co_applicant:
             if not self.co_name.strip() or self.co_relation not in CO_RELATIONS or self.co_occupation not in EMPLOYMENT:
                 raise ValueError("Give the co-applicant's name, relation and occupation")
+            if self.co_no_credit_history:
+                self.co_bureau_score = None
+                for name in CO_HISTORY:
+                    setattr(self, name, 0)
+            elif self.co_active_loans > self.co_total_loans:
+                raise ValueError("The co-applicant's open accounts can't be more than their total accounts")
         else:
             self.co_name, self.co_relation, self.co_occupation = "", "", ""
             self.co_monthly_income = self.co_existing_emi = 0
             self.co_bureau_score = None
+            self.co_pan = self.co_aadhaar = self.co_no_credit_history = False
+            for name in CO_HISTORY:
+                setattr(self, name, 0)
         if (self.employment_type == "Student" or self.loan_type == "Education loan") and not self.has_co_applicant:
             raise ValueError("Students and education loans need a co-applicant (usually a parent)")
         if self.monthly_income + self.co_monthly_income <= 0:
@@ -151,6 +195,27 @@ class ApplicantIn(BaseModel):
             if self.loan_amount > self.asset_value * cap / 100:
                 raise ValueError(f"Lenders give at most {cap}% of the {label} for this loan "
                                  f"(up to Rs {int(self.asset_value * cap / 100):,})")
+        if self.loan_type == "Education loan":
+            if not (self.edu_course.strip() and self.edu_institute.strip() and self.edu_location):
+                raise ValueError("Give the course, the institute and where the study is")
+            if not 6 <= self.edu_course_months <= 72:
+                raise ValueError("Course length must be between 6 and 72 months")
+            if self.edu_total_cost <= 0:
+                raise ValueError("Enter the total cost of the course")
+            top = edu_max_loan(self.edu_total_cost, self.edu_scholarship, self.edu_location, self.loan_amount)
+            if self.loan_amount > top:
+                raise ValueError(f"With the student's share (margin) the loan can be at most Rs {int(top):,}")
+        else:
+            self.edu_course = self.edu_institute = ""
+            self.edu_location = None
+            self.edu_course_months = 0
+            self.edu_total_cost = self.edu_scholarship = 0
+            self.edu_admission_letter = False
+        if self.loan_type == "Business loan" and (self.biz_turnover is None or self.biz_avg_balance is None
+                                                  or self.biz_bounces_6m is None):
+            raise ValueError("Business loans need annual turnover, average bank balance and bounced payments")
+        if not self.biz_gst_registered:
+            self.biz_gst_months_filed = 0
         age = (date.today() - self.date_of_birth).days / 365.25
         lo = product["tenure"][0]
         hi = max_tenure(self.loan_type, EMPLOYMENT[self.employment_type], self.employment_type, age, self.collateral_type)

@@ -6,7 +6,7 @@ from ..db import get_session
 from ..groups import LABELS, age_on, group_keys
 from ..models import Applicant, now
 from ..schemas import AUDIT_FIELDS, ApplicantIn, ApplicantOut
-from ..application import apply_policy, loan_figures, model_form, price
+from ..application import apply_policy, co_model_form, loan_figures, model_form, price
 from ..scoring import scorer
 
 router = APIRouter(prefix="/applicants", tags=["applicants"])
@@ -19,7 +19,8 @@ def _scored_fields(body: ApplicantIn) -> dict:
     form["interest_rate"] = price(form["loan_type"], form["collateral_type"], form["bureau_score"],
                                   form.get("co_bureau_score"))
     result = scorer.score(model_form(form))
-    trad, cs, transfer, _ = apply_policy(form, result)
+    co_result = scorer.score(co_model_form(form)) if form["has_co_applicant"] else None
+    trad, cs, transfer, _ = apply_policy(form, result, co_result)
     return {
         "name_tag": body.name_tag,
         "inputs": {k: v for k, v in form.items() if k not in AUDIT_FIELDS and k != "name_tag"},

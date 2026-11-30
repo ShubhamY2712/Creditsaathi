@@ -94,3 +94,48 @@ test("students must add a co-applicant, whose income counts", async ({ page }) =
   await page.getByLabel("Add a co-applicant or guarantor").check();
   await expect(page.getByLabel("Relation to the applicant")).toBeVisible();
 });
+
+test("education loans ask for the course and show when repayment starts", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Full name").fill("Test education");
+  await page.getByLabel("Date of birth").fill("2004-01-01");
+  await page.getByLabel("State of residence").selectOption("Goa");
+  await page.getByLabel("City type").selectOption("Tier 2");
+  await page.getByLabel("Marital status").selectOption("Single");
+  await page.getByLabel("Dependents").fill("0");
+  await page.getByLabel("Gender", { exact: true }).selectOption("Woman");
+  await page.getByLabel("Occupation", { exact: true }).selectOption("Student");
+  await page.getByLabel("Years in this work").fill("0");
+  await page.getByLabel(/Monthly take-home income/).first().fill("0");
+  await page.getByLabel("Add a co-applicant or guarantor").check();
+  await expect(page.getByRole("heading", { name: "Their credit report" })).toBeVisible();
+  await page.getByLabel("Full name").nth(1).fill("Parent");
+  await page.getByLabel("Relation to the applicant").selectOption("Parent");
+  await page.getByLabel("Occupation", { exact: true }).nth(1).selectOption("Salaried - government");
+  await page.getByLabel(/Monthly take-home income/).nth(1).fill("90000");
+  await page.getByLabel(/EMIs they already pay/).fill("0");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Enter the number.").first()).toBeVisible(); // their credit report is asked for
+  await page.getByLabel("No credit history", { exact: true }).check();
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByLabel("Loan type").selectOption("Education loan");
+  await page.getByLabel("Loan amount").fill("600000");
+  await page.getByLabel("Course", { exact: true }).fill("M.Tech");
+  await page.getByLabel("Institute", { exact: true }).fill("NIT Goa");
+  await page.getByLabel("Where").selectOption("India");
+  await page.getByLabel(/Course length/).fill("24");
+  await page.getByLabel(/Total cost of the course/).fill("700000");
+  await page.getByLabel(/Repayment period/).fill("84");
+  await expect(page.getByText(/Repayment starts after 36 months/)).toBeVisible();
+  await page.getByLabel("Loan amount").fill("690000");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText(/the loan can be at most ₹6,65,000/)).toBeVisible();
+});
+
+test("business owners are asked for bank and GST details", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Occupation", { exact: true }).selectOption("Self-employed - business owner");
+  await expect(page.getByRole("group", { name: "Business details" })).toBeVisible();
+  await page.getByLabel("Registered for GST").check();
+  await expect(page.getByLabel(/Months of the last 12/)).toBeVisible();
+});
