@@ -152,6 +152,18 @@ export interface components {
              */
             homemaker: boolean;
             /**
+             * Marital Status
+             * @enum {string}
+             */
+            marital_status: "Single" | "Married" | "Divorced" | "Widowed";
+            /** Dependents */
+            dependents: number;
+            /**
+             * City Tier
+             * @enum {string}
+             */
+            city_tier: "Tier 1" | "Tier 2" | "Tier 3";
+            /**
              * Employment Type
              * @enum {string}
              */
@@ -165,6 +177,38 @@ export interface components {
             years_in_work: number;
             /** Monthly Income */
             monthly_income: number;
+            /**
+             * Has Co Applicant
+             * @default false
+             */
+            has_co_applicant: boolean;
+            /**
+             * Co Name
+             * @default
+             */
+            co_name: string;
+            /**
+             * Co Relation
+             * @default
+             */
+            co_relation: string;
+            /**
+             * Co Occupation
+             * @default
+             */
+            co_occupation: string;
+            /**
+             * Co Monthly Income
+             * @default 0
+             */
+            co_monthly_income: number;
+            /**
+             * Co Existing Emi
+             * @default 0
+             */
+            co_existing_emi: number;
+            /** Co Bureau Score */
+            co_bureau_score?: number | null;
             /**
              * Loan Type
              * @enum {string}
@@ -341,6 +385,8 @@ export interface components {
              * @default 0
              */
             written_off_settled: number;
+            /** Card Utilisation */
+            card_utilisation?: number | null;
             /**
              * Avg Loan Age Months
              * @default 0

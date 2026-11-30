@@ -5,9 +5,9 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .application import EMPLOYMENT, LOAN_TYPES
+from .application import CO_RELATIONS, EMPLOYMENT, LOAN_TYPES
 
-AUDIT_FIELDS = ("date_of_birth", "state", "gender", "homemaker")
+AUDIT_FIELDS = ("date_of_birth", "state", "gender", "homemaker", "marital_status", "dependents", "city_tier")
 PAN_RE = re.compile(r"^[A-Z]{3}[ABCFGHLJPTK][A-Z]\d{4}[A-Z]$")  # 4th letter = holder type (P = person)
 
 LoanType = Literal[tuple(LOAN_TYPES)]  # type: ignore[valid-type]
@@ -24,10 +24,22 @@ class ApplicantIn(BaseModel):
     state: str
     gender: Literal["Woman", "Man", "Other", "Prefer not to say"]
     homemaker: bool = False
+    marital_status: Literal["Single", "Married", "Divorced", "Widowed"]
+    dependents: int = Field(ge=0, le=15)
+    city_tier: Literal["Tier 1", "Tier 2", "Tier 3"]
     employment_type: Employment
     employer_or_business: str = Field(default="", max_length=120)
     years_in_work: int = Field(ge=0, le=60)
-    monthly_income: float = Field(gt=0, le=10_000_000)
+    monthly_income: float = Field(ge=0, le=10_000_000)
+
+    # Co-applicant or guarantor (needed for students and education loans)
+    has_co_applicant: bool = False
+    co_name: str = Field(default="", max_length=80)
+    co_relation: str = ""
+    co_occupation: str = ""
+    co_monthly_income: float = Field(default=0, ge=0, le=10_000_000)
+    co_existing_emi: float = Field(default=0, ge=0, le=10_000_000)
+    co_bureau_score: Optional[int] = Field(default=None, ge=300, le=900)
 
     # Step 2: loan
     loan_type: LoanType
@@ -74,6 +86,7 @@ class ApplicantIn(BaseModel):
     late_30_12m: int = Count
     late_90_24m: int = Count
     written_off_settled: int = Count
+    card_utilisation: Optional[float] = Field(default=None, ge=0, le=100)
     avg_loan_age_months: int = Field(default=0, ge=0, le=600)
     credit_history_months: int = Field(default=0, ge=0, le=900)
     enquiries: int = Count
@@ -109,6 +122,17 @@ class ApplicantIn(BaseModel):
             raise ValueError("Enter the last 4 digits of the Aadhaar number")
         if not self.aadhaar:
             self.aadhaar_last4 = ""
+        if self.has_co_applicant:
+            if not self.co_name.strip() or self.co_relation not in CO_RELATIONS or self.co_occupation not in EMPLOYMENT:
+                raise ValueError("Give the co-applicant's name, relation and occupation")
+        else:
+            self.co_name, self.co_relation, self.co_occupation = "", "", ""
+            self.co_monthly_income = self.co_existing_emi = 0
+            self.co_bureau_score = None
+        if (self.employment_type == "Student" or self.loan_type == "Education loan") and not self.has_co_applicant:
+            raise ValueError("Students and education loans need a co-applicant (usually a parent)")
+        if self.monthly_income + self.co_monthly_income <= 0:
+            raise ValueError("Enter a monthly income for the applicant or the co-applicant")
         if not self.bureau_consent:
             raise ValueError("The applicant must agree to a credit bureau check")
         secured = LOAN_TYPES[self.loan_type][0]
@@ -126,6 +150,7 @@ class ApplicantIn(BaseModel):
                         "new_loans_6m", "missed_payment_loans_6m", "late_30_12m", "late_90_24m",
                         "written_off_settled", "avg_loan_age_months", "credit_history_months", "enquiries"):
                     setattr(self, name, 0)
+            self.card_utilisation = None
         elif self.pri_active_loans > self.pri_total_loans or self.sec_active_loans > self.sec_total_loans:
             raise ValueError("Open accounts can't be more than total accounts")
         return self

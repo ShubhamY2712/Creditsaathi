@@ -7,7 +7,7 @@ import { useState } from "react";
 import { type Resolver, useForm, type UseFormRegister } from "react-hook-form";
 import { z } from "zod";
 import { type Applicant, type ApplicantInput, ApiError, useSaveApplicant } from "@/lib/api";
-import { EMPLOYMENT, emi, ID_DOCS, INCOME_DOCS, LOAN_TYPES, MAX_FOIR, STATES } from "@/lib/application";
+import { CO_RELATIONS, EMPLOYMENT, emi, ID_DOCS, INCOME_DOCS, LOAN_TYPES, MAX_FOIR, STATES } from "@/lib/application";
 import { money } from "@/lib/format";
 import { Button, ErrorNote } from "./ui";
 
@@ -25,11 +25,13 @@ const HISTORY_MONEY = [
 const HISTORY_MONTHS = ["credit_history_months", "avg_loan_age_months"];
 
 // Which fields each step validates before moving on.
+const CO_FIELDS = ["co_name", "co_relation", "co_occupation", "co_monthly_income", "co_existing_emi", "co_bureau_score"];
 const STEP_FIELDS: string[][] = [
-  ["name_tag", "date_of_birth", "state", "gender", "employment_type", "employer_or_business", "years_in_work", "monthly_income"],
+  ["name_tag", "date_of_birth", "state", "city_tier", "gender", "marital_status", "dependents", "employment_type",
+    "employer_or_business", "years_in_work", "monthly_income", "has_co_applicant", ...CO_FIELDS],
   ["loan_type", "loan_purpose", "loan_amount", "asset_value", "tenure_months", "interest_rate"],
   ["pan_number", "aadhaar_last4", "pan"],
-  ["bureau_consent", "bureau_score", ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])],
+  ["bureau_consent", "bureau_score", "card_utilisation", ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])],
 ];
 
 type Values = Record<string, string | boolean>;
@@ -42,11 +44,12 @@ const schema = z
   .object(
     Object.fromEntries(
       [
-        ...["name_tag", "date_of_birth", "state", "gender", "employment_type", "employer_or_business",
+        ...["name_tag", "date_of_birth", "state", "city_tier", "gender", "marital_status", "dependents",
+          "employment_type", "employer_or_business", "card_utilisation", ...CO_FIELDS,
           "years_in_work", "monthly_income", "loan_type", "loan_purpose", "loan_amount", "asset_value",
           "tenure_months", "interest_rate", "pan_number", "aadhaar_last4", "bureau_score",
           ...HISTORY_COUNTS, ...HISTORY_MONEY, ...HISTORY_MONTHS.flatMap((m) => [`${m}__y`, `${m}__m`])].map((k) => [k, s]),
-        ...["homemaker", "pan", "aadhaar", "bureau_consent", "no_credit_history",
+        ...["homemaker", "has_co_applicant", "pan", "aadhaar", "bureau_consent", "no_credit_history",
           ...ID_DOCS.map((d) => d.name), ...INCOME_DOCS.map((d) => d.name)].map((k) => [k, b]),
       ],
     ),
@@ -68,13 +71,30 @@ const schema = z
       if (age < 18 || age > 100) add("date_of_birth", "The applicant must be between 18 and 100 years old.");
     }
     if (!v.state) add("state", "Choose the state.");
+    if (!v.city_tier) add("city_tier", "Choose the city type.");
     if (!v.gender) add("gender", "Choose an option.");
+    if (!v.marital_status) add("marital_status", "Choose an option.");
+    range("dependents", "number of dependents", 0, 15, true);
     if (!v.employment_type) add("employment_type", "Choose what the applicant does.");
     range("years_in_work", "years in this work", 0, 60, true);
-    range("monthly_income", "monthly income", 1, 10_000_000);
+    range("monthly_income", "monthly income (0 if none)", 0, 10_000_000);
+    if (v.employment_type === "Student" && !v.has_co_applicant)
+      add("has_co_applicant", "Students need a co-applicant, usually a parent.");
+    if (v.has_co_applicant) {
+      need("co_name", "co-applicant's name");
+      if (!v.co_relation) add("co_relation", "Choose the relation.");
+      if (!v.co_occupation) add("co_occupation", "Choose the occupation.");
+      range("co_monthly_income", "co-applicant's monthly income", 0, 10_000_000);
+      range("co_existing_emi", "co-applicant's EMIs (0 if none)", 0, 10_000_000);
+      if (v.co_bureau_score) range("co_bureau_score", "CIBIL score", 300, 900, true);
+    }
+    if (num(v.monthly_income) + (v.has_co_applicant ? num(v.co_monthly_income) || 0 : 0) <= 0)
+      add("monthly_income", "Enter an income for the applicant or the co-applicant.");
 
     const type = LOAN_TYPES[v.loan_type as string];
     if (!type) add("loan_type", "Choose the loan type.");
+    if (v.loan_type === "Education loan" && !v.has_co_applicant)
+      add("loan_type", "Education loans need a co-applicant. Add one in step 1.");
     range("loan_amount", "loan amount", 5000, 50_000_000);
     if (type?.secured) {
       range("asset_value", type.assetLabel!.toLowerCase(), 1, 200_000_000);
@@ -92,6 +112,7 @@ const schema = z
     if (!v.bureau_consent) add("bureau_consent", "The applicant must agree to the credit check.");
     if (!v.no_credit_history) {
       if (v.bureau_score) range("bureau_score", "CIBIL score", 300, 900, true);
+      if (v.card_utilisation) range("card_utilisation", "card use", 0, 100);
       HISTORY_COUNTS.forEach((k) => range(k, "number", 0, 100, true));
       HISTORY_MONEY.forEach((k) => range(k, "amount", 0, 100_000_000));
       for (const m of HISTORY_MONTHS) {
@@ -114,7 +135,7 @@ function defaults(a?: Applicant): Values {
     const v = src[k];
     out[k] = typeof v === "boolean" ? v : v === null || v === undefined ? "" : String(v);
   }
-  for (const k of ["no_credit_history", "homemaker", "pan", "aadhaar", "bureau_consent",
+  for (const k of ["no_credit_history", "homemaker", "has_co_applicant", "pan", "aadhaar", "bureau_consent",
     ...ID_DOCS.map((d) => d.name), ...INCOME_DOCS.map((d) => d.name)]) out[k] = Boolean(src[k] ?? false);
   for (const m of HISTORY_MONTHS) {
     const total = Number(src[m] ?? 0);
@@ -135,10 +156,24 @@ function toPayload(v: Values): ApplicantInput {
     state: v.state,
     gender: v.gender,
     homemaker: v.homemaker === true,
+    marital_status: v.marital_status,
+    dependents: Number(v.dependents),
+    city_tier: v.city_tier,
     employment_type: v.employment_type,
     employer_or_business: String(v.employer_or_business ?? "").trim(),
     years_in_work: Number(v.years_in_work),
     monthly_income: Number(v.monthly_income),
+    has_co_applicant: v.has_co_applicant === true,
+    ...(v.has_co_applicant
+      ? {
+          co_name: String(v.co_name).trim(),
+          co_relation: v.co_relation,
+          co_occupation: v.co_occupation,
+          co_monthly_income: Number(v.co_monthly_income || 0),
+          co_existing_emi: Number(v.co_existing_emi || 0),
+          co_bureau_score: v.co_bureau_score ? Number(v.co_bureau_score) : null,
+        }
+      : {}),
     loan_type: v.loan_type,
     loan_purpose: String(v.loan_purpose ?? "").trim(),
     loan_amount: Number(v.loan_amount),
@@ -152,6 +187,7 @@ function toPayload(v: Values): ApplicantInput {
     bureau_consent: v.bureau_consent === true,
     no_credit_history: noHistory,
     bureau_score: noHistory || !v.bureau_score ? null : Number(v.bureau_score),
+    card_utilisation: noHistory || !v.card_utilisation ? null : Number(v.card_utilisation),
   };
   for (const d of [...ID_DOCS, ...INCOME_DOCS]) out[d.name] = v[d.name] === true;
   for (const k of [...HISTORY_COUNTS, ...HISTORY_MONEY]) out[k] = n(k);
@@ -258,8 +294,10 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
   const amount = Number(v.loan_amount) || 0;
   const newEmi = emi(amount, Number(v.interest_rate) || 0, Number(v.tenure_months) || 0);
   const existingEmi = noHistory ? 0 : Number(v.pri_emi) || 0;
-  const income = Number(v.monthly_income) || 0;
-  const foir = income ? ((newEmi + existingEmi) / income) * 100 : 0;
+  const withCo = v.has_co_applicant === true;
+  const income = (Number(v.monthly_income) || 0) + (withCo ? Number(v.co_monthly_income) || 0 : 0);
+  const otherEmi = existingEmi + (withCo ? Number(v.co_existing_emi) || 0 : 0);
+  const foir = income ? ((newEmi + otherEmi) / income) * 100 : 0;
 
   const next = async () => {
     if (await trigger(STEP_FIELDS[step - 1], { shouldFocus: true })) setStep(step + 1);
@@ -300,8 +338,14 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
                 <div className="md:col-span-2"><Text name="name_tag" label="Full name" reg={reg} err={e("name_tag")} autoComplete="off" /></div>
                 <Text name="date_of_birth" label="Date of birth" type="date" reg={reg} err={e("date_of_birth")}
                   max={new Date().toISOString().slice(0, 10)} />
-                <Select name="state" label="State of residence" reg={reg} err={e("state")} options={STATES} />
                 <Select name="gender" label="Gender" reg={reg} err={e("gender")} options={["Woman", "Man", "Other", "Prefer not to say"]} />
+                <Select name="state" label="State of residence" reg={reg} err={e("state")} options={STATES} />
+                <Select name="city_tier" label="City type" reg={reg} err={e("city_tier")}
+                  options={["Tier 1", "Tier 2", "Tier 3"]} />
+                <Select name="marital_status" label="Marital status" reg={reg} err={e("marital_status")}
+                  options={["Single", "Married", "Divorced", "Widowed"]} />
+                <Text name="dependents" label="Dependents" type="number" min={0} reg={reg} err={e("dependents")}
+                  hint="People who rely on the applicant's income" />
               </div>
             </Section>
             <Section title="Work and income">
@@ -311,9 +355,25 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
                   hint="Optional" />
                 <Text name="years_in_work" label="Years in this work" type="number" min={0} reg={reg} err={e("years_in_work")} />
                 <Text name="monthly_income" label="Monthly take-home income" unit="₹" type="number" min={0} reg={reg}
-                  err={e("monthly_income")} />
+                  err={e("monthly_income")} hint="Enter 0 if the applicant has no income of their own" />
                 <div className="md:col-span-2"><Tick name="homemaker" label="Homemaker" reg={reg} /></div>
               </div>
+            </Section>
+            <Section title="Co-applicant or guarantor">
+              <Tick name="has_co_applicant" label="Add a co-applicant or guarantor" reg={reg} />
+              <p className="text-[14px] text-muted">Needed for students and education loans; common for home loans. Their income counts towards affordability.</p>
+              <Err msg={e("has_co_applicant")} />
+              {withCo && (
+                <div className={grid}>
+                  <Text name="co_name" label="Full name" reg={reg} err={e("co_name")} autoComplete="off" />
+                  <Select name="co_relation" label="Relation to the applicant" reg={reg} err={e("co_relation")} options={CO_RELATIONS} />
+                  <Select name="co_occupation" label="Occupation" reg={reg} err={e("co_occupation")} options={EMPLOYMENT} />
+                  <Text name="co_monthly_income" label="Monthly take-home income" unit="₹" type="number" min={0} reg={reg} err={e("co_monthly_income")} />
+                  <Text name="co_existing_emi" label="EMIs they already pay each month" unit="₹" type="number" min={0} reg={reg} err={e("co_existing_emi")} />
+                  <Text name="co_bureau_score" label="Their CIBIL score" type="number" min={300} max={900} reg={reg} err={e("co_bureau_score")}
+                    hint="Leave blank if they have no score." />
+                </div>
+              )}
             </Section>
           </>
         )}
@@ -336,7 +396,7 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
               <Figure label="Monthly EMI" value={newEmi ? money(Math.round(newEmi)) : "–"} />
               <Figure label="Loan-to-value"
                 value={!type ? "–" : type.secured ? (Number(v.asset_value) ? `${((amount / Number(v.asset_value)) * 100).toFixed(1)}%` : "–") : "Unsecured"} />
-              <Figure label="EMIs as share of income" value={foir ? `${foir.toFixed(0)}%` : "–"}
+              <Figure label={withCo ? "EMIs as share of combined income" : "EMIs as share of income"} value={foir ? `${foir.toFixed(0)}%` : "–"}
                 warn={foir > MAX_FOIR} />
             </dl>
           </Section>
@@ -358,7 +418,7 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
               </div>
               <Err msg={e("pan")} />
             </Section>
-            <Section title="Income proof">
+            <Section title="Income proof (applicant or co-applicant)">
               <div className={grid}>
                 {INCOME_DOCS.map((d) => <Tick key={d.name} name={d.name} label={d.label} reg={reg} />)}
               </div>
@@ -376,6 +436,8 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
               <Tick name="no_credit_history" label="No credit history (never had a loan or credit card)" reg={reg} />
               <Text name="bureau_score" label="CIBIL score" type="number" min={300} max={900} reg={reg} err={e("bureau_score")}
                 disabled={noHistory} hint="Leave blank if the report shows no score (NH or NA)." />
+              <Text name="card_utilisation" label="Credit card use" unit="% of limit" type="number" min={0} max={100} reg={reg}
+                err={e("card_utilisation")} disabled={noHistory} hint="Leave blank if the applicant has no credit card." />
             </div>
             <fieldset disabled={noHistory} className="space-y-8 disabled:opacity-60">
               <Section title="Loans and cards in the applicant's name">
@@ -413,7 +475,7 @@ export default function ApplicantForm({ applicant }: { applicant?: Applicant }) 
                   <Duration name="credit_history_months" label="Age of oldest account" reg={reg} err={e("credit_history_months__y")} disabled={noHistory} />
                   <Duration name="avg_loan_age_months" label="Average age of accounts" reg={reg} err={e("avg_loan_age_months__y")} disabled={noHistory} />
                   <Text name="new_loans_6m" label="Accounts opened, last 6 months" type="number" min={0} reg={reg} err={e("new_loans_6m")} />
-                  <Text name="enquiries" label="Credit enquiries on the report" type="number" min={0} reg={reg} err={e("enquiries")} />
+                  <Text name="enquiries" label="Credit enquiries, last 6 months" type="number" min={0} reg={reg} err={e("enquiries")} />
                 </div>
               </Section>
             </fieldset>

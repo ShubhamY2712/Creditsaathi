@@ -3,6 +3,7 @@
 The model (ml/artifacts) learned from two-wheeler loans and needs an asset value. Secured loans give the value
 of their collateral; unsecured loans have none, so they count as 100% loan-to-value.
 """
+import re
 
 # name -> (secured, label for the asset value field, short noun used in "why" notes)
 LOAN_TYPES = {
@@ -31,6 +32,8 @@ EMPLOYMENT = {
     "Student": "Not stated",
 }
 
+CO_RELATIONS = ("Spouse", "Parent", "Sibling", "Son or daughter", "Other relative", "Guarantor (not related)")
+
 ID_DOCS = ("aadhaar", "pan", "voter_id", "driving_licence", "passport")
 INCOME_DOCS = {
     "salary_slips": "Salary slips (last 3 months)",
@@ -58,10 +61,12 @@ def emi(principal, annual_rate, months):
 
 
 def loan_figures(a):
-    """New EMI, total EMIs after this loan, and FOIR (% of income), all rounded for display."""
+    """New EMI, total EMIs after this loan, and FOIR (% of income), all rounded for display.
+    With a co-applicant, banks add both incomes and both sets of EMIs."""
     new_emi = emi(a["loan_amount"], a["interest_rate"], a["tenure_months"])
-    existing = 0 if a["no_credit_history"] else a["pri_emi"]
-    foir = (existing + new_emi) / a["monthly_income"] * 100
+    existing = (0 if a["no_credit_history"] else a["pri_emi"]) + a.get("co_existing_emi", 0)
+    income = a["monthly_income"] + a.get("co_monthly_income", 0)
+    foir = (existing + new_emi) / income * 100
     secured = LOAN_TYPES[a["loan_type"]][0]
     ltv = a["loan_amount"] / a["asset_value"] * 100 if secured else None
     return {"emi": round(new_emi), "total_emi": round(existing + new_emi), "foir": round(foir, 1),
@@ -87,6 +92,10 @@ def model_form(a):
 
 def _reword(reason, loan_type):
     """The model's notes talk about vehicles; say what the asset really is (or that there is none)."""
+    m = re.match(r"(\d+) credit enquiries suggests", reason)
+    if m:
+        n = int(m.group(1))
+        return f"{n} credit enquir{'y' if n == 1 else 'ies'} in the last 6 months"
     secured, _, noun = LOAN_TYPES[loan_type]
     if reason.startswith(("vehicle cost of", "loan-to-value of")):
         if not secured:
@@ -132,6 +141,11 @@ def apply_policy(a, result):
     loan_type = a["loan_type"]
 
     trad = result["traditional"]
+    co_score = a.get("co_bureau_score")
+    if not trad["approved"] and a["bureau_score"] is None and co_score and co_score >= 700:
+        # Banks lend to thin-file students and first-time borrowers on the co-applicant's record.
+        trad = {"approved": True,
+                "why": f"Approved: no bureau score of their own, but the co-applicant's score {co_score} is at or above 700."}
     trad_fails = _bank_checks(a, fig, traditional=True)
     if trad["approved"] and trad_fails:
         trad = {"approved": False, "why": "Declined: " + "; ".join(trad_fails) + "."}

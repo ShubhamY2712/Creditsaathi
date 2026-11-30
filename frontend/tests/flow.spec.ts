@@ -7,8 +7,11 @@ test("self-employed applicant with no credit history flows through every page", 
   await page.getByLabel("Full name").fill(name);
   await page.getByLabel("Date of birth").fill("1999-04-12");
   await page.getByLabel("State of residence").selectOption("Maharashtra");
-  await page.getByLabel("Gender").selectOption("Man");
-  await page.getByLabel("Occupation").selectOption("Self-employed - business owner");
+  await page.getByLabel("City type").selectOption("Tier 2");
+  await page.getByLabel("Marital status").selectOption("Single");
+  await page.getByLabel("Dependents").fill("0");
+  await page.getByLabel("Gender", { exact: true }).selectOption("Man");
+  await page.getByLabel("Occupation", { exact: true }).selectOption("Self-employed - business owner");
   await page.getByLabel("Years in this work").fill("4");
   await page.getByLabel(/Monthly take-home income/).fill("28000");
   await page.getByRole("button", { name: "Next" }).click();
@@ -62,12 +65,24 @@ test("unsecured loans don't ask for an asset value", async ({ page }) => {
   await page.getByLabel("Full name").fill("Test unsecured");
   await page.getByLabel("Date of birth").fill("1990-01-01");
   await page.getByLabel("State of residence").selectOption("Goa");
-  await page.getByLabel("Gender").selectOption("Woman");
-  await page.getByLabel("Occupation").selectOption("Salaried - government");
+  await page.getByLabel("City type").selectOption("Tier 1");
+  await page.getByLabel("Marital status").selectOption("Married");
+  await page.getByLabel("Dependents").fill("2");
+  await page.getByLabel("Gender", { exact: true }).selectOption("Woman");
+  await page.getByLabel("Occupation", { exact: true }).selectOption("Salaried - government");
   await page.getByLabel("Years in this work").fill("5");
   await page.getByLabel(/Monthly take-home income/).fill("60000");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("Loan type").selectOption("Personal loan");
   await expect(page.getByText("Unsecured")).toBeVisible();
   await expect(page.getByLabel(/price|value/i)).toHaveCount(0);
+});
+
+test("students must add a co-applicant, whose income counts", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Occupation", { exact: true }).selectOption("Student");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Students need a co-applicant, usually a parent.")).toBeVisible();
+  await page.getByLabel("Add a co-applicant or guarantor").check();
+  await expect(page.getByLabel("Relation to the applicant")).toBeVisible();
 });

@@ -15,9 +15,16 @@ GROUPS = [  # key, label (order = order on the Fairness page)
     ("gender_other", "Other gender"),
     ("gender_not_said", "Gender not stated"),
     ("homemakers", "Homemakers"),
+    ("tier_1", "Tier 1 city"),
+    ("tier_2", "Tier 2 city"),
+    ("tier_3", "Tier 3 town"),
+    ("single", "Single"),
+    ("married", "Married"),
+    ("divorced", "Divorced"),
+    ("widowed", "Widowed"),
 ]
 LABELS = dict(GROUPS)
-OPTIONAL = {"gender_other", "gender_not_said"}  # shown only when someone is in them
+OPTIONAL = {"gender_other", "gender_not_said", "divorced", "widowed"}  # shown only when someone is in them
 EMPLOYMENT_GROUP = {"Salaried": "salaried", "Self-employed": "self_employed", "Not stated": "employment_not_stated"}
 GENDER = {"Woman": "women", "Man": "men", "Other": "gender_other", "Prefer not to say": "gender_not_said"}
 
@@ -36,4 +43,8 @@ def group_keys(inputs, audit, today=None):
     keys.append(GENDER[audit["gender"]])
     if audit.get("homemaker"):
         keys.append("homemakers")
+    if audit.get("city_tier"):
+        keys.append(audit["city_tier"].lower().replace(" ", "_"))
+    if audit.get("marital_status"):
+        keys.append(audit["marital_status"].lower())
     return keys

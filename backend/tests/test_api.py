@@ -12,7 +12,8 @@ from app.main import app  # noqa: E402
 NO_HISTORY = {"no_credit_history": True, "bureau_score": None}
 RAVI = {
     "name_tag": "Test - Ravi K", "date_of_birth": "1999-04-12", "state": "Maharashtra", "gender": "Man",
-    "homemaker": False, "employment_type": "Self-employed - business owner", "employer_or_business": "Mobile repair shop",
+    "homemaker": False, "marital_status": "Single", "dependents": 0, "city_tier": "Tier 2",
+    "employment_type": "Self-employed - business owner", "employer_or_business": "Mobile repair shop",
     "years_in_work": 4, "monthly_income": 28000,
     "loan_type": "Two-wheeler loan", "loan_purpose": "Scooter for deliveries", "loan_amount": 60000,
     "asset_value": 80000, "tenure_months": 24, "interest_rate": 12,
@@ -74,9 +75,29 @@ def test_traditional_bank_rules(client):
     assert not no_proof["traditional"]["approved"] and "income proof" in no_proof["traditional"]["why"]
 
 
+STUDENT = {**MEENA, "name_tag": "Test - Student", "date_of_birth": "2004-01-01", "employment_type": "Student",
+           "monthly_income": 0, "salary_slips": False, "loan_type": "Education loan", "loan_amount": 600000,
+           "tenure_months": 84, "interest_rate": 10.5, "no_credit_history": True, "bureau_score": None,
+           "has_co_applicant": True, "co_name": "Parent", "co_relation": "Parent",
+           "co_occupation": "Salaried - government", "co_monthly_income": 90000, "co_existing_emi": 5000,
+           "co_bureau_score": 760}
+
+
+def test_student_needs_co_applicant_and_incomes_combine(client):
+    r = client.post("/applicants", json={**STUDENT, "has_co_applicant": False})
+    assert r.status_code == 422 and "co-applicant" in r.json()["detail"][0]["message"]
+    a = client.post("/applicants", json=STUDENT).json()
+    # EMI on 6 lakh, 84 months, 10.5% plus the parent's 5,000 EMI, over the parent's 90,000 income
+    assert a["loan"]["foir"] == pytest.approx((a["loan"]["emi"] + 5000) / 90000 * 100, abs=0.1)
+    assert a["traditional"]["approved"] and "co-applicant's score 760" in a["traditional"]["why"]
+    assert {"Tier 2 city", "Single"} <= set(a["groups"])
+
+
 @pytest.mark.parametrize("change", [
     {"date_of_birth": "1970-01-01"}, {"state": "Kerala"}, {"gender": "Woman"}, {"homemaker": True},
-    {"loan_purpose": "Anything"}, {"pan_number": "ABCPK9999Z"}])
+    {"loan_purpose": "Anything"}, {"pan_number": "ABCPK9999Z"}, {"marital_status": "Married", "dependents": 3},
+    {"city_tier": "Tier 1"}, {"has_co_applicant": True, "co_name": "Sita", "co_relation": "Spouse",
+                              "co_occupation": "Homemaker", "co_monthly_income": 10000}])
 def test_audit_and_detail_fields_never_change_score(client, change):
     base = client.post("/applicants", json=RAVI).json()["creditsaathi"]["score"]
     assert client.post("/applicants", json={**RAVI, **change}).json()["creditsaathi"]["score"] == base

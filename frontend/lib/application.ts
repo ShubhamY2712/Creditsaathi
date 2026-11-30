@@ -25,6 +25,8 @@ export const EMPLOYMENT = [
   "Student",
 ];
 
+export const CO_RELATIONS = ["Spouse", "Parent", "Sibling", "Son or daughter", "Other relative", "Guarantor (not related)"];
+
 export const ID_DOCS = [
   { name: "voter_id", label: "Voter ID" },
   { name: "driving_licence", label: "Driving licence" },

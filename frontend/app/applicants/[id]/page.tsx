@@ -94,13 +94,18 @@ function Details({ a }: { a: Applicant }) {
   const rows: [string, React.ReactNode][] = [
     ["Loan", `${i.loan_type}${i.loan_purpose ? `: ${i.loan_purpose}` : ""}`],
     ["Amount and terms", `${money(i.loan_amount as number)} for ${i.tenure_months} months at ${i.interest_rate}% a year`],
-    ["Monthly EMI", `${money(loan.emi)} (all EMIs ${money(loan.total_emi)}, ${loan.foir.toFixed(0)}% of income)`],
+    ["Monthly EMI", `${money(loan.emi)} (all EMIs ${money(loan.total_emi)}, ${loan.foir.toFixed(0)}% of ${i.has_co_applicant ? "combined " : ""}income)`],
     ["Secured on", loan.secured ? `${money(i.asset_value as number)} (${loan.ltv?.toFixed(1)}% loan-to-value)` : "Nothing (unsecured)"],
+    ["Household", `${a.audit.marital_status}, ${a.audit.dependents} dependent${a.audit.dependents === 1 ? "" : "s"}; ${a.audit.state} (${a.audit.city_tier})`],
     ["Work", `${i.employment_type}${i.employer_or_business ? `, ${i.employer_or_business}` : ""}, ${i.years_in_work} years`],
     ["Monthly take-home income", money(i.monthly_income as number)],
+    ...(i.has_co_applicant
+      ? [["Co-applicant", `${i.co_name} (${String(i.co_relation).toLowerCase()}), ${String(i.co_occupation).toLowerCase()}, ${money(i.co_monthly_income as number)} a month, EMIs ${money(i.co_existing_emi as number)}, CIBIL ${i.co_bureau_score ?? "none"}`] as [string, string]]
+      : []),
     ["Identity and address proof", ids.join(", ") || "None"],
     ["Income proof", income.join(", ") || "None"],
-    ["Credit report", i.no_credit_history ? "No credit history" : `CIBIL score ${i.bureau_score ?? "not available"}`],
+    ["Credit report", i.no_credit_history ? "No credit history" :
+      `CIBIL score ${i.bureau_score ?? "not available"}${i.card_utilisation != null ? `, credit card use ${i.card_utilisation}%` : ""}`],
   ];
   return (
     <section className="mt-10">
