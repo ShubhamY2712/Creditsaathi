@@ -5,7 +5,10 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .application import C, CO_HISTORY, CO_RELATIONS, EMPLOYMENT, LOAN_TYPES, edu_max_loan, max_ltv, max_tenure
+from .application import (
+    C, CO_HISTORY, CO_RELATIONS, EMPLOYMENT, G_HISTORY, GUARANTOR_RELATIONS, HOME_INCOME, LOAN_TYPES, RECEIVED_VIA,
+    edu_max_loan, guarantor_needed, max_ltv, max_tenure,
+)
 
 AUDIT_FIELDS = ("date_of_birth", "state", "gender", "homemaker", "marital_status", "dependents", "city_tier")
 PAN_RE = re.compile(r"^[A-Z]{3}[ABCFGHLJPTK][A-Z]\d{4}[A-Z]$")  # 4th letter = holder type (P = person)
@@ -31,6 +34,9 @@ class ApplicantIn(BaseModel):
     employer_or_business: str = Field(default="", max_length=120)
     years_in_work: int = Field(ge=0, le=60)
     monthly_income: float = Field(ge=0, le=10_000_000)
+    # Homemakers who earn: source of the income and how it arrives
+    home_income_source: Optional[str] = None
+    income_received_via: Optional[str] = None
 
     # Co-applicant or guarantor (needed for students and education loans)
     has_co_applicant: bool = False
@@ -58,6 +64,32 @@ class ApplicantIn(BaseModel):
     co_avg_loan_age_months: int = Field(default=0, ge=0, le=600)
     co_credit_history_months: int = Field(default=0, ge=0, le=900)
     co_enquiries: int = Count
+
+    # Guarantor: pays only if the borrower defaults. Income not added to eligibility; credit report checked.
+    has_guarantor: bool = False
+    g_name: str = Field(default="", max_length=80)
+    g_relation: str = ""
+    g_occupation: str = ""
+    g_monthly_income: float = Field(default=0, ge=0, le=10_000_000)
+    g_existing_emi: float = Field(default=0, ge=0, le=10_000_000)
+    g_bureau_score: Optional[int] = Field(default=None, ge=300, le=900)
+    g_pan: bool = False
+    g_aadhaar: bool = False
+    g_no_credit_history: bool = False
+    g_total_loans: int = Count
+    g_active_loans: int = Count
+    g_overdue_loans: int = Count
+    g_outstanding: float = Money
+    g_sanctioned: float = Money
+    g_disbursed: float = Money
+    g_new_loans_6m: int = Count
+    g_missed_payment_loans_6m: int = Count
+    g_late_30_12m: int = Count
+    g_late_90_24m: int = Count
+    g_written_off_settled: int = Count
+    g_avg_loan_age_months: int = Field(default=0, ge=0, le=600)
+    g_credit_history_months: int = Field(default=0, ge=0, le=900)
+    g_enquiries: int = Count
 
     # Step 2: loan
     loan_type: LoanType
@@ -97,6 +129,8 @@ class ApplicantIn(BaseModel):
     itr: bool = False
     bank_statement: bool = False
     gst_or_udyam: bool = False
+    rent_agreement: bool = False
+    pension_order: bool = False
 
     # Step 4: credit report
     bureau_consent: bool
@@ -173,6 +207,31 @@ class ApplicantIn(BaseModel):
             self.co_pan = self.co_aadhaar = self.co_no_credit_history = False
             for name in CO_HISTORY:
                 setattr(self, name, 0)
+        if self.has_guarantor:
+            if not self.g_name.strip() or self.g_relation not in GUARANTOR_RELATIONS or self.g_occupation not in EMPLOYMENT:
+                raise ValueError("Give the guarantor's name, relation and occupation")
+            if self.g_no_credit_history:
+                self.g_bureau_score = None
+                for name in G_HISTORY:
+                    setattr(self, name, 0)
+            elif self.g_active_loans > self.g_total_loans:
+                raise ValueError("The guarantor's open accounts can't be more than their total accounts")
+        else:
+            self.g_name, self.g_relation, self.g_occupation = "", "", ""
+            self.g_monthly_income = self.g_existing_emi = 0
+            self.g_bureau_score = None
+            self.g_pan = self.g_aadhaar = self.g_no_credit_history = False
+            for name in G_HISTORY:
+                setattr(self, name, 0)
+        if self.employment_type == "Homemaker" and self.monthly_income > 0:
+            if self.home_income_source not in HOME_INCOME or self.income_received_via not in RECEIVED_VIA:
+                raise ValueError("Say where the homemaker's income comes from and how it is received")
+        elif self.employment_type == "Homemaker":
+            self.home_income_source = self.income_received_via = None
+        elif self.employment_type != "Homemaker":
+            self.home_income_source = None
+            if self.monthly_income > 0 and self.income_received_via not in RECEIVED_VIA:
+                self.income_received_via = None
         if (self.employment_type == "Student" or self.loan_type == "Education loan") and not self.has_co_applicant:
             raise ValueError("Students and education loans need a co-applicant (usually a parent)")
         if self.monthly_income + self.co_monthly_income <= 0:
@@ -233,6 +292,9 @@ class ApplicantIn(BaseModel):
             self.card_utilisation = None
         elif self.pri_active_loans > self.pri_total_loans or self.sec_active_loans > self.sec_total_loans:
             raise ValueError("Open accounts can't be more than total accounts")
+        why = guarantor_needed(self.model_dump())
+        if why and not self.has_guarantor:
+            raise ValueError(f"Banks ask for a guarantor here because {why}; add one")
         return self
 
 

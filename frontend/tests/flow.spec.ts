@@ -91,7 +91,7 @@ test("students must add a co-applicant, whose income counts", async ({ page }) =
   await page.getByLabel("Occupation", { exact: true }).selectOption("Student");
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("Students need a co-applicant, usually a parent.")).toBeVisible();
-  await page.getByLabel("Add a co-applicant or guarantor").check();
+  await page.getByLabel("Add a co-applicant").check();
   await expect(page.getByLabel("Relation to the applicant")).toBeVisible();
 });
 
@@ -107,16 +107,16 @@ test("education loans ask for the course and show when repayment starts", async 
   await page.getByLabel("Occupation", { exact: true }).selectOption("Student");
   await page.getByLabel("Years in this work").fill("0");
   await page.getByLabel(/Monthly take-home income/).first().fill("0");
-  await page.getByLabel("Add a co-applicant or guarantor").check();
-  await expect(page.getByRole("heading", { name: "Their credit report" })).toBeVisible();
-  await page.getByLabel("Full name").nth(1).fill("Parent");
+  await page.getByLabel("Add a co-applicant").check();
+  await expect(page.getByRole("heading", { name: "Credit report of the co-applicant" })).toBeVisible();
+  await page.getByLabel("Full name of the co-applicant").fill("Parent");
   await page.getByLabel("Relation to the applicant").selectOption("Parent");
-  await page.getByLabel("Occupation", { exact: true }).nth(1).selectOption("Salaried - government");
+  await page.getByLabel("Occupation of the co-applicant").selectOption("Salaried - government");
   await page.getByLabel(/Monthly take-home income/).nth(1).fill("90000");
   await page.getByLabel(/EMIs they already pay/).fill("0");
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("Enter the number.").first()).toBeVisible(); // their credit report is asked for
-  await page.getByLabel("No credit history", { exact: true }).check();
+  await page.getByLabel("No credit history (co-applicant)").check();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("Loan type").selectOption("Education loan");
   await page.getByLabel("Loan amount").fill("600000");
@@ -138,4 +138,12 @@ test("business owners are asked for bank and GST details", async ({ page }) => {
   await expect(page.getByRole("group", { name: "Business details" })).toBeVisible();
   await page.getByLabel("Registered for GST").check();
   await expect(page.getByLabel(/Months of the last 12/)).toBeVisible();
+});
+
+test("homemakers with an income say where it comes from", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Occupation", { exact: true }).selectOption("Homemaker");
+  await page.getByLabel(/Monthly take-home income/).fill("12000");
+  await expect(page.getByLabel("Where the income comes from")).toBeVisible();
+  await expect(page.getByLabel("How it is received")).toBeVisible();
 });

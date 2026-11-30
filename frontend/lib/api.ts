@@ -8,7 +8,7 @@ export type ApplicantInput = components["schemas"]["ApplicantIn"];
 
 export type Why = {
   summary: string; raised_score: string[]; lowered_score: string[]; text: string;
-  co_applicant?: { score: number; approved: boolean }; cash_flow?: string;
+  co_applicant?: { score: number; approved: boolean }; guarantor?: { score: number; approved: boolean }; cash_flow?: string;
 };
 export type ModelResult = { pd?: number; score: number; approved: boolean; why: Why };
 
@@ -35,7 +35,7 @@ export type TransferRow = {
 };
 export type Transfer = {
   rows: TransferRow[];
-  totals: { n: number; traditional: number; se_only: number; with_transfer: number };
+  totals: { n: number; traditional: number; se_only: number; with_transfer: number; se_only_model: number; with_transfer_model: number };
 };
 
 export class ApiError extends Error {

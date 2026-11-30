@@ -84,7 +84,7 @@ function Details({ a }: { a: Applicant }) {
   const i = a.inputs as Record<string, unknown>;
   const loan = a.loan as {
     emi: number; total_emi: number; foir: number; ltv: number | null; secured: boolean;
-    moratorium_months: number; repay_amount: number; co_foir: number | null;
+    moratorium_months: number; repay_amount: number; co_foir: number | null; g_foir?: number | null;
   };
   const ids = [
     i.pan && `PAN ${maskPan(String(i.pan_number))}`,
@@ -107,9 +107,12 @@ function Details({ a }: { a: Applicant }) {
       : "No collateral"],
     ["Household", `${a.audit.marital_status}, ${a.audit.dependents} dependent${a.audit.dependents === 1 ? "" : "s"}; ${a.audit.state} (${a.audit.city_tier})`],
     ["Work", `${i.employment_type}${i.employer_or_business ? `, ${i.employer_or_business}` : ""}, ${i.years_in_work} years`],
-    ["Monthly take-home income", money(i.monthly_income as number)],
+    ["Monthly take-home income", `${money(i.monthly_income as number)}${i.home_income_source ? ` from ${String(i.home_income_source).toLowerCase()}, received by ${String(i.income_received_via).toLowerCase()}` : ""}`],
     ...(i.has_co_applicant
       ? [["Co-applicant", `${i.co_name} (${String(i.co_relation).toLowerCase()}), ${String(i.co_occupation).toLowerCase()}, ${money(i.co_monthly_income as number)} a month, EMIs ${money(i.co_existing_emi as number)}, CIBIL ${i.co_no_credit_history ? "no credit history" : i.co_bureau_score ?? "none"}${loan.co_foir != null ? `; this EMI plus theirs is ${loan.co_foir.toFixed(0)}% of their income` : ""}`] as [string, string]]
+      : []),
+    ...(i.has_guarantor
+      ? [["Guarantor", `${i.g_name} (${String(i.g_relation).toLowerCase()}), ${String(i.g_occupation).toLowerCase()}, ${money(i.g_monthly_income as number)} a month, EMIs ${money(i.g_existing_emi as number)}, CIBIL ${i.g_no_credit_history ? "no credit history" : i.g_bureau_score ?? "none"}${loan.g_foir != null ? `; this EMI plus theirs would be ${loan.g_foir.toFixed(0)}% of their income` : ""}`] as [string, string]]
       : []),
     ...(i.biz_turnover != null
       ? [["Business (bank statement and GST)", `Turnover ${money(i.biz_turnover as number)} a year; average balance ${money(i.biz_avg_balance as number)}; ${i.biz_bounces_6m} bounced payment(s) in 6 months; ${i.biz_gst_registered ? `GST returns filed ${i.biz_gst_months_filed} of 12 months` : "not GST-registered"}`] as [string, string]]

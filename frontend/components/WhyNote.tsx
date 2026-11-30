@@ -38,6 +38,12 @@ export default function WhyNote({ system, approved, why }: { system: string; app
               {why.co_applicant.approved ? " (clears the line)" : " (below the line)"}
             </p>
           )}
+          {why.guarantor && (
+            <p className="mt-1 text-[15px]">
+              Guarantor scored as a borrower: <span className="tabular font-medium">{why.guarantor.score}</span>
+              {why.guarantor.approved ? " (clears the line)" : " (below the line)"}
+            </p>
+          )}
           {why.cash_flow && <p className="mt-2 text-[15px] text-muted">{why.cash_flow}</p>}
         </>
       )}

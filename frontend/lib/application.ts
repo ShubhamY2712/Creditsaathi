@@ -80,7 +80,20 @@ export const EMPLOYMENT_GROUP: Record<string, string> = {
 
 export const EMPLOYMENT = Object.keys(EMPLOYMENT_GROUP);
 
-export const CO_RELATIONS = ["Spouse", "Parent", "Sibling", "Son or daughter", "Other relative", "Guarantor (not related)"];
+export const CO_RELATIONS = ["Spouse", "Parent", "Sibling", "Son or daughter", "Other relative"];
+export const GUARANTOR_RELATIONS = ["Parent", "Sibling", "Spouse", "Son or daughter", "Other relative", "Friend", "Employer", "Not related"];
+
+// Homemakers who earn: where the money comes from, and how it arrives.
+export const HOME_INCOME = [
+  "Home-based business (tiffin, tailoring, beauty, crafts)",
+  "Tuition or coaching from home",
+  "Self-help group (SHG) activity",
+  "Rent from property",
+  "Pension or family pension",
+  "Interest on deposits",
+  "Money sent by a family member",
+];
+export const RECEIVED_VIA = ["Bank transfer", "UPI", "Cash", "Cheque"];
 
 export const ID_DOCS = [
   { name: "voter_id", label: "Voter ID" },
@@ -94,7 +107,21 @@ export const INCOME_DOCS = [
   { name: "itr", label: "Income tax returns (last 2 years)" },
   { name: "bank_statement", label: "Bank statement (last 6 months)" },
   { name: "gst_or_udyam", label: "GST or Udyam registration" },
+  { name: "rent_agreement", label: "Rent agreement" },
+  { name: "pension_order", label: "Pension payment order" },
 ];
+
+// Why a bank would ask for a guarantor, or undefined. Mirrors guarantor_needed in backend/app/application.py.
+const NO_GUARANTOR_COLLATERAL = ["gold", "fd", "insurance", "securities", "vehicle_2w", "vehicle_car", "vehicle_used", "product"];
+export function guarantorNeeded(v: Record<string, unknown>, collateral: string) {
+  if (NO_GUARANTOR_COLLATERAL.includes(collateral)) return undefined;
+  if (v.loan_type === "Education loan" && Number(v.loan_amount) <= 750_000) return undefined;
+  if (v.loan_type === "Business loan" && collateral === "none") return undefined;
+  const thin = v.no_credit_history === true && !(v.has_co_applicant === true && v.co_no_credit_history !== true);
+  if (thin) return "the applicant has no credit history";
+  if (!INCOME_DOCS.some((d) => v[d.name] === true)) return "there is no income proof";
+  return undefined;
+}
 
 export const STATES = [
   "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh",

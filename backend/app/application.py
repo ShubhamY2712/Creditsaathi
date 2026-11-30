@@ -107,7 +107,28 @@ EMPLOYMENT = {
     "Student": "Not stated",
 }
 
-CO_RELATIONS = ("Spouse", "Parent", "Sibling", "Son or daughter", "Other relative", "Guarantor (not related)")
+CO_RELATIONS = ("Spouse", "Parent", "Sibling", "Son or daughter", "Other relative")
+GUARANTOR_RELATIONS = ("Parent", "Sibling", "Spouse", "Son or daughter", "Other relative", "Friend", "Employer",
+                       "Not related")
+
+# Homemakers who earn: where the money comes from. Work done from home counts as self-employment for the model.
+HOME_INCOME = {
+    "Home-based business (tiffin, tailoring, beauty, crafts)": "Self-employed",
+    "Tuition or coaching from home": "Self-employed",
+    "Self-help group (SHG) activity": "Self-employed",
+    "Rent from property": "Not stated",
+    "Pension or family pension": "Not stated",
+    "Interest on deposits": "Not stated",
+    "Money sent by a family member": "Not stated",
+}
+RECEIVED_VIA = ("Bank transfer", "UPI", "Cash", "Cheque")
+
+
+def employment_group(a):
+    """The model's employment group. A homemaker earning from work at home is self-employed."""
+    if a["employment_type"] == "Homemaker" and HOME_INCOME.get(a.get("home_income_source") or "") == "Self-employed":
+        return "Self-employed"
+    return EMPLOYMENT.get(a["employment_type"], a["employment_type"])
 
 ID_DOCS = ("aadhaar", "pan", "voter_id", "driving_licence", "passport")
 INCOME_DOCS = {
@@ -116,6 +137,8 @@ INCOME_DOCS = {
     "itr": "Income tax returns (last 2 years)",
     "bank_statement": "Bank statement (last 6 months)",
     "gst_or_udyam": "GST or Udyam registration",
+    "rent_agreement": "Rent agreement",
+    "pension_order": "Pension payment order",
 }
 HISTORY_FIELDS = (
     "pri_total_loans", "pri_active_loans", "pri_overdue_loans", "pri_outstanding", "pri_sanctioned",
@@ -124,11 +147,20 @@ HISTORY_FIELDS = (
     "avg_loan_age_months", "credit_history_months", "enquiries",
 )
 
-CO_HISTORY = (
-    "co_total_loans", "co_active_loans", "co_overdue_loans", "co_outstanding", "co_sanctioned", "co_disbursed",
-    "co_new_loans_6m", "co_missed_payment_loans_6m", "co_late_30_12m", "co_late_90_24m", "co_written_off_settled",
-    "co_avg_loan_age_months", "co_credit_history_months", "co_enquiries",
+PERSON_HISTORY = (
+    "total_loans", "active_loans", "overdue_loans", "outstanding", "sanctioned", "disbursed", "new_loans_6m",
+    "missed_payment_loans_6m", "late_30_12m", "late_90_24m", "written_off_settled", "avg_loan_age_months",
+    "credit_history_months", "enquiries",
 )
+CO_HISTORY = tuple("co_" + f for f in PERSON_HISTORY)
+G_HISTORY = tuple("g_" + f for f in PERSON_HISTORY)
+
+# A guarantor pays only if the borrower defaults, so banks don't add their income to eligibility; they check the
+# guarantor's credit and that they could pay. Banks ask for one when the borrower's repayment record or income is
+# thin. No guarantor is asked for loans against gold, deposits, policies, shares or the vehicle or product bought,
+# education loans up to Rs 7.5 lakh (CGFSEL) or collateral-free business loans (CGTMSE / Mudra).
+NO_GUARANTOR_COLLATERAL = {"gold", "fd", "insurance", "securities", "vehicle_2w", "vehicle_car", "vehicle_used", "product"}
+G_MIN_TRAD_SCORE = 650  # Traditional lends on a guarantor only to a borderline applicant: no score, or CIBIL 650-699
 
 # Business loans. Banks usually ask for 3 years in business and 2 years of ITR (Bajaj Finance, IDFC First,
 # Shriram Finance). CreditSaathi's cash-flow route reads bank statements and GST returns shared through the
@@ -178,12 +210,14 @@ def loan_figures(a):
     foir = (existing + new_emi) / income * 100 if income else 999.0
     secured = bool(a.get("asset_value"))
     ltv = a["loan_amount"] / a["asset_value"] * 100 if secured else None
-    co_income = a.get("co_monthly_income", 0)
-    co_foir = (a.get("co_existing_emi", 0) + new_emi) / co_income * 100 if co_income else None
+    def alone(p):  # could this person pay their own EMIs and this one from their own income?
+        inc = a.get(p + "monthly_income", 0)
+        return round((a.get(p + "existing_emi", 0) + new_emi) / inc * 100, 1) if inc else None
     return {"emi": round(new_emi), "total_emi": round(existing + new_emi), "foir": round(foir, 1),
             "ltv": round(ltv, 1) if ltv is not None else None, "secured": secured,
             "moratorium_months": mor, "repay_amount": round(principal),
-            "co_foir": round(co_foir, 1) if co_foir is not None else None}
+            "co_foir": alone("co_") if a.get("has_co_applicant") else None,
+            "g_foir": alone("g_") if a.get("has_guarantor") else None}
 
 
 def model_form(a):
@@ -191,7 +225,7 @@ def model_form(a):
     form = {
         "name_tag": a["name_tag"], "date_of_birth": a["date_of_birth"], "state": a["state"],
         "gender": a["gender"], "homemaker": a["homemaker"],
-        "employment_type": EMPLOYMENT[a["employment_type"]],
+        "employment_type": employment_group(a),
         "loan_amount": a["loan_amount"],
         "asset_cost": a["asset_value"] or a["loan_amount"],  # no collateral = 100% LTV
         **{d: a[d] for d in ID_DOCS},
@@ -202,25 +236,42 @@ def model_form(a):
     return form
 
 
-def co_model_form(a):
-    """The co-applicant as the model sees a borrower: their own documents and credit report, this loan."""
-    none = a["co_no_credit_history"]
+def person_model_form(a, p):
+    """A co-applicant (p="co_") or guarantor (p="g_") as the model sees a borrower: their own documents and
+    credit report, this loan."""
+    none = a[p + "no_credit_history"]
     form = {
-        "name_tag": a["co_name"], "date_of_birth": a["date_of_birth"], "state": a["state"], "gender": a["gender"],
-        "homemaker": False, "employment_type": EMPLOYMENT[a["co_occupation"]],
+        "name_tag": a[p + "name"], "date_of_birth": a["date_of_birth"], "state": a["state"], "gender": a["gender"],
+        "homemaker": False, "employment_type": EMPLOYMENT[a[p + "occupation"]],
         "loan_amount": a["loan_amount"], "asset_cost": a["asset_value"] or a["loan_amount"],
-        "aadhaar": a["co_aadhaar"], "pan": a["co_pan"], "voter_id": False, "driving_licence": False, "passport": False,
-        "no_credit_history": none, "bureau_score": a["co_bureau_score"],
+        "aadhaar": a[p + "aadhaar"], "pan": a[p + "pan"], "voter_id": False, "driving_licence": False, "passport": False,
+        "no_credit_history": none, "bureau_score": a[p + "bureau_score"],
     }
-    co = {"pri_total_loans": "co_total_loans", "pri_active_loans": "co_active_loans",
-          "pri_overdue_loans": "co_overdue_loans", "pri_outstanding": "co_outstanding",
-          "pri_sanctioned": "co_sanctioned", "pri_disbursed": "co_disbursed", "pri_emi": "co_existing_emi",
-          "new_loans_6m": "co_new_loans_6m", "missed_payment_loans_6m": "co_missed_payment_loans_6m",
-          "avg_loan_age_months": "co_avg_loan_age_months", "credit_history_months": "co_credit_history_months",
-          "enquiries": "co_enquiries"}
+    own = {"pri_total_loans": "total_loans", "pri_active_loans": "active_loans", "pri_overdue_loans": "overdue_loans",
+           "pri_outstanding": "outstanding", "pri_sanctioned": "sanctioned", "pri_disbursed": "disbursed",
+           "pri_emi": "existing_emi", "new_loans_6m": "new_loans_6m",
+           "missed_payment_loans_6m": "missed_payment_loans_6m", "avg_loan_age_months": "avg_loan_age_months",
+           "credit_history_months": "credit_history_months", "enquiries": "enquiries"}
     for f in HISTORY_FIELDS:
-        form[f] = 0 if none or f not in co else a[co[f]]
+        form[f] = 0 if none or f not in own else a[p + own[f]]
     return form
+
+
+def guarantor_needed(a):
+    """Why a bank would ask this applicant for a guarantor, or None."""
+    coll = a.get("collateral_type") or "none"
+    if coll in NO_GUARANTOR_COLLATERAL:
+        return None
+    if a["loan_type"] == "Education loan" and a["loan_amount"] <= LOAN_TYPES["Education loan"]["collateral_free_up_to"]:
+        return None
+    if a["loan_type"] == "Business loan" and coll == "none":
+        return None
+    thin = a["no_credit_history"] and not (a.get("has_co_applicant") and not a.get("co_no_credit_history"))
+    if thin:
+        return "the applicant has no credit history"
+    if not any(a.get(d) for d in INCOME_DOCS):
+        return "there is no income proof"
+    return None
 
 
 def _reword(reason, collateral):
@@ -284,13 +335,15 @@ def _bank_checks(a, fig, traditional):
     return fails
 
 
-def _co_can_carry(a, fig, traditional):
-    """Can the co-applicant repay alone? Their own income must cover their EMIs plus this one, and their
-    credit report must pass the same bureau checks as the applicant's."""
-    if not a.get("has_co_applicant") or fig["co_foir"] is None or fig["co_foir"] > MAX_FOIR:
+def _can_carry(a, fig, p, traditional):
+    """Could this co-applicant (p="co_") or guarantor (p="g_") pay alone? Their own income must cover their EMIs
+    plus this one, and their credit report must pass the same bureau checks as the applicant's."""
+    has = a.get("has_co_applicant") if p == "co_" else a.get("has_guarantor")
+    f = fig[p + "foir"]
+    if not has or f is None or f > MAX_FOIR:
         return False
-    return not _bureau_fails(a["co_no_credit_history"], a["co_written_off_settled"], a["co_late_90_24m"],
-                             a["co_late_30_12m"], traditional)
+    return not _bureau_fails(a[p + "no_credit_history"], a[p + "written_off_settled"], a[p + "late_90_24m"],
+                             a[p + "late_30_12m"], traditional)
 
 
 def cash_flow_ok(a, fig, score):
@@ -313,53 +366,96 @@ def cash_flow_ok(a, fig, score):
     return reasons
 
 
-def apply_policy(a, result, co_result=None):
+def apply_policy(a, result, co_result=None, g_result=None):
     """Combine model output with bank checks. Returns traditional, creditsaathi, transfer and loan figures.
-    co_result is the co-applicant scored as a borrower; both systems may lend on a co-applicant who passes
-    that system's own rule and can repay alone."""
+    co_result / g_result: the co-applicant and guarantor scored as borrowers by the main model.
+
+    Routes to approval when the applicant alone falls short, the same for every CreditSaathi model:
+    - co-applicant: passes the system's rule and their own income covers the EMIs;
+    - guarantor: only for a borderline applicant (Traditional: no score or CIBIL 650+; CreditSaathi: score 720+),
+      the guarantor passes the system's rule and could pay the EMIs from their own income;
+    - cash flow (CreditSaathi, business owners and professionals): see cash_flow_ok."""
     fig = loan_figures(a)
     collateral = a.get("collateral_type") or "none"
+    g_needed = guarantor_needed(a)
 
+    def guarantor_fails(traditional, g_ok_rule):
+        """A guarantor the bank must have, but can't accept."""
+        if not g_needed:
+            return []
+        if not (g_ok_rule and _can_carry(a, fig, "g_", traditional)):
+            return [f"the guarantor (needed because {g_needed}) doesn't pass the checks"]
+        return []
+
+    # Traditional
     trad = result["traditional"]
-    if not trad["approved"] and co_result and co_result["traditional"]["approved"] and _co_can_carry(a, fig, True):
+    t_co = bool(co_result and co_result["traditional"]["approved"])
+    t_g = bool(g_result and g_result["traditional"]["approved"])
+    if not trad["approved"] and t_co and _can_carry(a, fig, "co_", True):
         co_score = a.get("co_bureau_score")
         basis = f"score {co_score} is at or above 700" if co_score else "is salaried with a PAN"
         trad = {"approved": True,
                 "why": f"Approved on the co-applicant: the applicant doesn't pass the score rule, but the co-applicant's "
                        f"{basis} and their own income covers the EMIs ({fig['co_foir']:.0f}%)."}
-    trad_fails = _bank_checks(a, fig, traditional=True)
+    borderline = a["bureau_score"] is None or a["bureau_score"] >= G_MIN_TRAD_SCORE
+    if not trad["approved"] and borderline and t_g and _can_carry(a, fig, "g_", True):
+        g_score = a.get("g_bureau_score")
+        basis = f"score {g_score} is at or above 700" if g_score else "is salaried with a PAN"
+        trad = {"approved": True,
+                "why": f"Approved with the guarantor: the applicant is borderline, the guarantor's {basis} and they "
+                       f"could pay the EMI from their own income ({fig['g_foir']:.0f}%)."}
+    trad_fails = _bank_checks(a, fig, traditional=True) + guarantor_fails(True, t_g)
     if trad["approved"] and trad_fails:
         trad = {"approved": False, "why": "Declined: " + "; ".join(trad_fails) + "."}
     elif not trad["approved"] and trad_fails:
         trad = {"approved": False, "why": trad["why"].rstrip(".") + ". Also: " + "; ".join(trad_fails) + "."}
 
-    cs_fails = _bank_checks(a, fig, traditional=False)
+    # CreditSaathi (main model and the two transfer models)
+    co = co_result["creditsaathi"] if co_result else None
+    g = g_result["creditsaathi"] if g_result else None
+    cs_fails = _bank_checks(a, fig, traditional=False) + guarantor_fails(False, bool(g and g["approved"]))
 
-    def model_decision(r):
+    def decide(r, line):
+        r = {**r, "model_approved": r["approved"]}  # the score alone, before lending routes and checks
         why = reword_why(r["why"], collateral)
-        if r["approved"] and cs_fails:
-            why["summary"] = (f"Declined: the score {r['score']} clears the approval line, but "
-                              + "; ".join(cs_fails) + ".")
+        if co:
+            why["co_applicant"] = {"score": co["score"], "approved": co["approved"]}
+        if g:
+            why["guarantor"] = {"score": g["score"], "approved": g["approved"]}
+        if cs_fails:
+            if r["approved"]:
+                why["summary"] = f"Declined: the score {r['score']} clears the approval line, but " + "; ".join(cs_fails) + "."
+            else:
+                why["summary"] = why["summary"].rstrip(".") + ". Also: " + "; ".join(cs_fails) + "."
             return {**r, "approved": False, "why": why}
+        if r["approved"]:
+            return {**r, "why": why}
+        if co and co["approved"] and _can_carry(a, fig, "co_", False):
+            why["summary"] = (f"Approved on the co-applicant: the applicant's score {r['score']} is below the line of "
+                              f"{line}, but the co-applicant scores {co['score']} and their own income covers the EMIs "
+                              f"({fig['co_foir']:.0f}%).")
+            return {**r, "approved": True, "why": why}
+        if g and g["approved"] and r["score"] >= CF_MIN_SCORE and _can_carry(a, fig, "g_", False):
+            why["summary"] = (f"Approved with the guarantor: score {r['score']} is below the line of {line} but at or "
+                              f"above {CF_MIN_SCORE}, and the guarantor scores {g['score']} and could pay the EMI from "
+                              f"their own income ({fig['g_foir']:.0f}%).")
+            return {**r, "approved": True, "why": why}
+        cf = cash_flow_ok(a, fig, r["score"])
+        if cf == []:
+            why["summary"] = (f"Approved on cash flow: score {r['score']} is below the line of {line} but at or above "
+                              f"{CF_MIN_SCORE}, and the bank statement and GST returns show no bounced payments, a "
+                              f"balance above the EMI and regular filing.")
+            return {**r, "approved": True, "why": why}
+        if cf:
+            why["cash_flow"] = "Cash-flow check not met: " + "; ".join(cf) + "."
         return {**r, "why": why}
 
-    cs = model_decision(result["creditsaathi"])
-    if co_result:
-        co = co_result["creditsaathi"]
-        cs["why"]["co_applicant"] = {"score": co["score"], "approved": co["approved"]}
-        if not cs["approved"] and not cs_fails and co["approved"] and _co_can_carry(a, fig, False):
-            cs = {**cs, "approved": True, "why": {**cs["why"], "summary": (
-                f"Approved on the co-applicant: the applicant's score {cs['score']} is below the line, but the "
-                f"co-applicant scores {co['score']} and their own income covers the EMIs ({fig['co_foir']:.0f}%).")}}
-    if not cs["approved"] and not cs_fails:
-        cf = cash_flow_ok(a, fig, cs["score"])
-        if cf == []:
-            cs = {**cs, "approved": True, "why": {**cs["why"], "summary": (
-                f"Approved on cash flow: score {cs['score']} is below the line of 760 but at or above {CF_MIN_SCORE}, and the "
-                f"bank statement and GST returns show no bounced payments, a balance above the EMI and regular filing.")}}
-        elif cf:
-            cs["why"]["cash_flow"] = "Cash-flow check not met: " + "; ".join(cf) + "."
+    def line_of(r):
+        m = re.search(r"approval line of (\d+)", r["why"]["summary"])
+        return int(m.group(1)) if m else 760
+
+    cs = decide(result["creditsaathi"], line_of(result["creditsaathi"]))
     transfer = result["transfer"]
     if transfer:
-        transfer = {k: model_decision(v) for k, v in transfer.items()}
+        transfer = {k: decide(v, line_of(v)) for k, v in transfer.items()}
     return trad, cs, transfer, fig

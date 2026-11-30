@@ -62,4 +62,7 @@ def transfer(session: Session = Depends(get_session)):
             "totals": {"n": len(items),
                        "traditional": sum(i["traditional"]["approved"] for i in items),
                        "se_only": sum(i["se_only"]["approved"] for i in items),
-                       "with_transfer": sum(i["with_transfer"]["approved"] for i in items)}}
+                       "with_transfer": sum(i["with_transfer"]["approved"] for i in items),
+                       # the model scores alone, before co-applicant, guarantor and cash-flow routes and bank checks
+                       "se_only_model": sum(a.transfer["se_only"].get("model_approved", a.transfer["se_only"]["approved"]) for a in rows),
+                       "with_transfer_model": sum(a.transfer["with_transfer"].get("model_approved", a.transfer["with_transfer"]["approved"]) for a in rows)}}

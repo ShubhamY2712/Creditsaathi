@@ -177,6 +177,10 @@ export interface components {
             years_in_work: number;
             /** Monthly Income */
             monthly_income: number;
+            /** Home Income Source */
+            home_income_source?: string | null;
+            /** Income Received Via */
+            income_received_via?: string | null;
             /**
              * Has Co Applicant
              * @default false
@@ -294,6 +298,123 @@ export interface components {
              * @default 0
              */
             co_enquiries: number;
+            /**
+             * Has Guarantor
+             * @default false
+             */
+            has_guarantor: boolean;
+            /**
+             * G Name
+             * @default
+             */
+            g_name: string;
+            /**
+             * G Relation
+             * @default
+             */
+            g_relation: string;
+            /**
+             * G Occupation
+             * @default
+             */
+            g_occupation: string;
+            /**
+             * G Monthly Income
+             * @default 0
+             */
+            g_monthly_income: number;
+            /**
+             * G Existing Emi
+             * @default 0
+             */
+            g_existing_emi: number;
+            /** G Bureau Score */
+            g_bureau_score?: number | null;
+            /**
+             * G Pan
+             * @default false
+             */
+            g_pan: boolean;
+            /**
+             * G Aadhaar
+             * @default false
+             */
+            g_aadhaar: boolean;
+            /**
+             * G No Credit History
+             * @default false
+             */
+            g_no_credit_history: boolean;
+            /**
+             * G Total Loans
+             * @default 0
+             */
+            g_total_loans: number;
+            /**
+             * G Active Loans
+             * @default 0
+             */
+            g_active_loans: number;
+            /**
+             * G Overdue Loans
+             * @default 0
+             */
+            g_overdue_loans: number;
+            /**
+             * G Outstanding
+             * @default 0
+             */
+            g_outstanding: number;
+            /**
+             * G Sanctioned
+             * @default 0
+             */
+            g_sanctioned: number;
+            /**
+             * G Disbursed
+             * @default 0
+             */
+            g_disbursed: number;
+            /**
+             * G New Loans 6M
+             * @default 0
+             */
+            g_new_loans_6m: number;
+            /**
+             * G Missed Payment Loans 6M
+             * @default 0
+             */
+            g_missed_payment_loans_6m: number;
+            /**
+             * G Late 30 12M
+             * @default 0
+             */
+            g_late_30_12m: number;
+            /**
+             * G Late 90 24M
+             * @default 0
+             */
+            g_late_90_24m: number;
+            /**
+             * G Written Off Settled
+             * @default 0
+             */
+            g_written_off_settled: number;
+            /**
+             * G Avg Loan Age Months
+             * @default 0
+             */
+            g_avg_loan_age_months: number;
+            /**
+             * G Credit History Months
+             * @default 0
+             */
+            g_credit_history_months: number;
+            /**
+             * G Enquiries
+             * @default 0
+             */
+            g_enquiries: number;
             /**
              * Loan Type
              * @enum {string}
@@ -417,6 +538,16 @@ export interface components {
              * @default false
              */
             gst_or_udyam: boolean;
+            /**
+             * Rent Agreement
+             * @default false
+             */
+            rent_agreement: boolean;
+            /**
+             * Pension Order
+             * @default false
+             */
+            pension_order: boolean;
             /** Bureau Consent */
             bureau_consent: boolean;
             /**

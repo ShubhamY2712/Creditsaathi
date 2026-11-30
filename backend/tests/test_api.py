@@ -184,3 +184,39 @@ def test_summaries_match_saved(client):
 def test_bad_input_422_with_clear_message(client, change, message):
     r = client.post("/applicants", json={**RAVI, **change})
     assert r.status_code == 422 and message in r.json()["detail"][0]["message"], r.text
+
+
+HOME = {**MEENA, "name_tag": "Test - First home", "date_of_birth": "1996-05-05", "employment_type": "Salaried - private company",
+        "monthly_income": 90000, "loan_type": "Home loan", "loan_amount": 2500000, "collateral_type": "home",
+        "asset_value": 3200000, "tenure_months": 240, "no_credit_history": True, "bureau_score": None}
+UNCLE = {"has_guarantor": True, "g_name": "Uncle", "g_relation": "Other relative", "g_occupation": "Salaried - government",
+         "g_monthly_income": 150000, "g_existing_emi": 0, "g_bureau_score": 790, "g_pan": True, "g_aadhaar": True,
+         "g_total_loans": 4, "g_active_loans": 1, "g_outstanding": 200000, "g_sanctioned": 1500000, "g_disbursed": 1500000,
+         "g_credit_history_months": 180, "g_avg_loan_age_months": 70, "g_enquiries": 0}
+
+
+def test_guarantor_required_only_where_banks_ask(client):
+    r = client.post("/applicants", json=HOME)
+    assert r.status_code == 422 and "guarantor" in r.json()["detail"][0]["message"]
+    # A two-wheeler with no credit history is secured by the vehicle: no guarantor needed
+    assert client.post("/applicants", json=RAVI).status_code == 201
+
+
+def test_guarantor_is_scored_but_income_not_added(client):
+    a = client.post("/applicants", json={**HOME, **UNCLE}).json()
+    g = a["creditsaathi"]["why"]["guarantor"]
+    assert g["score"] >= 760 and a["loan"]["g_foir"] < 50
+    # Income for affordability is the applicant's alone
+    assert a["loan"]["foir"] == pytest.approx(a["loan"]["total_emi"] / 90000 * 100, abs=0.1)
+    weak = client.post("/applicants", json={**HOME, **UNCLE, "g_monthly_income": 20000}).json()
+    assert not weak["traditional"]["approved"] and not weak["creditsaathi"]["approved"]
+    assert "guarantor" in weak["traditional"]["why"]
+
+
+def test_homemaker_income_needs_a_source(client):
+    hm = {**RAVI, "name_tag": "Test - Homemaker", "employment_type": "Homemaker", "homemaker": True, "monthly_income": 12000}
+    r = client.post("/applicants", json=hm)
+    assert r.status_code == 422 and "income comes from" in r.json()["detail"][0]["message"]
+    a = client.post("/applicants", json={**hm, "home_income_source": "Home-based business (tiffin, tailoring, beauty, crafts)",
+                                         "income_received_via": "UPI"}).json()
+    assert "Self-employed" in a["groups"] and a["transfer"] is not None
